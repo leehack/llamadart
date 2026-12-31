@@ -19,11 +19,15 @@ final class FakeNativeBarrier {
     this.real,
     this.hasDrySampler = true,
     this.hasEogTokens = false,
+    this.hasGpuDeviceLost = false,
   });
 
   /// Whether the fake exports `llama_dart_sampler_init_dry`, as a runtime
   /// older than `NativeBarrierApi.drySamplerNativeRelease` does not.
   final bool hasDrySampler;
+
+  final bool hasGpuDeviceLost;
+  bool gpuDeviceLost = false;
 
   final bool hasEogTokens;
   List<int> eogTokens = const [];
@@ -103,6 +107,7 @@ final class FakeNativeBarrier {
         ? _lastError.cast()
         : real?.lastError() ?? nullptr,
     clearLastError: clear,
+    gpuDeviceLost: hasGpuDeviceLost ? () => gpuDeviceLost : null,
     samplerAccept: (sampler, token) =>
         _succeeds('llama_dart_sampler_accept') &&
         (real?.samplerAccept(sampler, token) ?? true),

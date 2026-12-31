@@ -100,6 +100,7 @@ typedef _TensorDataNative =
     Bool Function(Pointer<ggml_tensor>, Pointer<Void>, Size, Size);
 typedef _SchedAllocGraphNative =
     Bool Function(ggml_backend_sched_t, Pointer<ggml_cgraph>);
+typedef _GpuDeviceLostNative = Bool Function();
 typedef _SchedSynchronizeNative = Bool Function(ggml_backend_sched_t);
 
 /// Builds the typed error of a native call that caught a C++ exception.
@@ -145,12 +146,13 @@ final class NativeBarrierApi {
     this.samplerInitGrammarLazyTopKP,
     this.samplerInitDry,
     this.modelEogTokens,
+    this.gpuDeviceLost,
   });
 
   /// The oldest `llamadart-native` release that exports these functions,
   /// except [samplerInitDry], [samplerInitGrammarTopK] and
   /// [samplerInitGrammarTopKP], [samplerInitGrammarLazyTopKP] and
-  /// [modelEogTokens].
+  /// [modelEogTokens] and [gpuDeviceLost].
   static const String minimumNativeRelease = 'v0.6.0-1';
 
   /// The oldest `llamadart-native` release that exports [samplerInitDry].
@@ -270,6 +272,9 @@ final class NativeBarrierApi {
       )?.asFunction(),
       modelEogTokens: optionalFunction<_ModelEogTokensNative>(
         'llama_dart_model_get_eog_tokens',
+      )?.asFunction(),
+      gpuDeviceLost: optionalFunction<_GpuDeviceLostNative>(
+        'llama_dart_gpu_device_lost',
       )?.asFunction(),
     );
   }
@@ -438,6 +443,10 @@ final class NativeBarrierApi {
   /// exception.
   final bool Function(ggml_backend_sched_t sched) ggmlBackendSchedSynchronize;
 
+  /// Whether Vulkan has lost a device in this process, or no probe before
+  /// llamadart-native v1.2.0-7.
+  final bool Function()? gpuDeviceLost;
+
   /// The message of the C++ exception the calling thread's last call with a
   /// barrier caught, or `null` when it caught none.
   ///
@@ -470,7 +479,27 @@ final class NativeCallFailures {
   /// free-only.
   final bool isWindows;
 
-  final Map<int, String> _freeOnly = <int, String>{};
+  static final _vulkanDeviceLost = RegExp(
+    r'vk::[^\r\n]*: ErrorDeviceLost|ggml_vulkan: device lost on ',
+  );
+
+  final _freeOnly = <int, ({String call, String? recovery})>{};
+
+  final _vulkanObjects = <int, bool>{};
+
+  /// Records Vulkan use and whether the model or context offloads layers.
+  void trackVulkan(Pointer<NativeType> object, {bool offloadsLayers = false}) {
+    if (object != nullptr) _vulkanObjects[object.address] = offloadsLayers;
+  }
+
+  /// Whether [object] can use the Vulkan device tracked by the loss latch.
+  bool usesVulkan(Pointer<NativeType> object) =>
+      _vulkanObjects.containsKey(object.address);
+
+  /// Whether [object] keeps layers on Vulkan. Zero-layer contexts still
+  /// initialize the backend, but disable KV and operation offload.
+  bool offloadsVulkanLayers(Pointer<NativeType> object) =>
+      _vulkanObjects[object.address] ?? false;
 
   /// Throws the [error] of the barrier call [call] when that call, which has
   /// just returned on this thread, caught a C++ exception.
@@ -478,41 +507,82 @@ final class NativeCallFailures {
   /// The error's details are the exception's message as libllamadart recorded
   /// it. [freeOnly] names the objects the failure leaves free-only on every
   /// platform, [windowsFreeOnly] the ones only the Windows rule adds.
+  /// [checkGpuDeviceLoss] also checks the process-wide latch for an otherwise
+  /// unexplained failure of a Vulkan call that can catch the loss internally.
+  /// [genericFailure] is a known wrapper diagnostic for a swallowed failure.
   void throwIfCaught(
     String call,
     NativeCallError error, {
     List<Pointer<NativeType>> freeOnly = const [],
     List<Pointer<NativeType>> windowsFreeOnly = const [],
+    bool checkGpuDeviceLoss = false,
+    String? genericFailure,
   }) {
     final message = barrier?.caughtException();
-    if (message == null) return;
-    for (final object in [...freeOnly, if (isWindows) ...windowsFreeOnly]) {
-      if (object != nullptr) _freeOnly[object.address] = call;
+    final probe = barrier?.gpuDeviceLost;
+    final reportedLoss = message != null && _vulkanDeviceLost.hasMatch(message);
+    final lost =
+        reportedLoss ||
+        (checkGpuDeviceLoss &&
+            (message == null || message == genericFailure) &&
+            probe?.call() == true);
+    if (message == null && !lost) return;
+    String? recovery;
+    if (lost) {
+      final disposal = probe != null
+          ? 'Existing models can be disposed safely.'
+          : 'Disposing the affected model with this runtime can end the '
+                'process. Update llamadart-native to v1.2.0-7 or later.';
+      recovery =
+          'Restart the app process to use the GPU again. '
+          'CPU models still work. $disposal';
+    }
+    _markFreeOnly(call, freeOnly, recovery);
+    if (isWindows) _markFreeOnly(call, windowsFreeOnly, recovery);
+    if (recovery != null) {
+      throw LlamaGpuDeviceLostException(
+        reportedLoss
+            ? 'llama.cpp lost a Vulkan GPU device in $call. $recovery'
+            : '$call failed after a Vulkan GPU device was lost. $recovery',
+        message,
+      );
     }
     throw error('llama.cpp raised an exception in $call.', message);
   }
 
   /// Leaves [objects] free-only after [call] reported by status, without an
   /// exception message, that they are unusable.
-  void markFreeOnly(String call, List<Pointer<NativeType>> objects) {
+  void markFreeOnly(String call, List<Pointer<NativeType>> objects) =>
+      _markFreeOnly(call, objects, null);
+
+  void _markFreeOnly(
+    String call,
+    List<Pointer<NativeType>> objects,
+    String? recovery,
+  ) {
     for (final object in objects) {
-      if (object != nullptr) _freeOnly[object.address] = call;
+      if (object != nullptr) {
+        _freeOnly[object.address] = (call: call, recovery: recovery);
+      }
     }
   }
 
   /// Throws [LlamaStateException] when a failed call left [object], described
   /// as [what], free-only.
   void ensureUsable(Pointer<NativeType> object, String what) {
-    final call = _freeOnly[object.address];
-    if (call == null) return;
+    final failure = _freeOnly[object.address];
+    if (failure == null) return;
     throw LlamaStateException(
-      '$what is unusable after a llama.cpp exception in $call. Unload the '
-      'model and load it again.',
+      '$what is unusable after a llama.cpp exception in ${failure.call}. '
+      '${failure.recovery ?? 'Unload the model and load it again.'}',
     );
   }
 
   /// Forgets [object], which is about to be freed: its address may be reused.
-  void forget(Pointer<NativeType> object) => _freeOnly.remove(object.address);
+  void forget(Pointer<NativeType> object) {
+    _freeOnly.remove(object.address);
+    _vulkanObjects.remove(object.address);
+  }
 }
 
 Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {
@@ -522,6 +592,10 @@ Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {
   'llama_dart_clear_last_error' =>
     Native.addressOf<NativeFunction<_ClearLastErrorNative>>(
       llama_dart_clear_last_error,
+    ),
+  'llama_dart_gpu_device_lost' =>
+    Native.addressOf<NativeFunction<_GpuDeviceLostNative>>(
+      llama_dart_gpu_device_lost,
     ),
   'llama_dart_sampler_accept' =>
     Native.addressOf<NativeFunction<_SamplerAcceptNative>>(
@@ -617,6 +691,10 @@ Pointer<NativeType> _wrapperAssetSymbol(String symbol) => switch (symbol) {
     Native.addressOf<NativeFunction<_ClearLastErrorNative>>(
       _wrapperClearLastError,
     ),
+  'llama_dart_gpu_device_lost' =>
+    Native.addressOf<NativeFunction<_GpuDeviceLostNative>>(
+      _wrapperGpuDeviceLost,
+    ),
   'llama_dart_sampler_accept' =>
     Native.addressOf<NativeFunction<_SamplerAcceptNative>>(
       _wrapperSamplerAccept,
@@ -694,6 +772,12 @@ external Pointer<Char> _wrapperLastError();
   symbol: 'llama_dart_clear_last_error',
 )
 external void _wrapperClearLastError();
+
+@Native<_GpuDeviceLostNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_gpu_device_lost',
+)
+external bool _wrapperGpuDeviceLost();
 
 @Native<_SamplerAcceptNative>(
   assetId: _wrapperAsset,

@@ -116,6 +116,24 @@ backend or platform support. The
 [model-free CLI example](https://github.com/leehack/llamadart/blob/main/example/basic_app/bin/llamadart_engine_lifecycle_example.dart)
 inspects unloaded text/speech engines and disposes them together.
 
+### Recovering from Vulkan device loss
+
+A Vulkan device loss during llama.cpp model loading, context creation,
+inference, state transfer or LoRA loading can throw
+`LlamaGpuDeviceLostException`. When an operation returns a failure without a
+diagnostic, some calls consult a process-wide flag. A call on a healthy GPU can
+therefore report device loss after another Vulkan GPU in the same process was
+lost. Once a zero-layer model has a context, the flag alone does not change its
+errors, unless its projector or draft model uses Vulkan.
+
+Restart the app process to use the GPU again. To keep running on the CPU, load
+a model with `ModelParams(device: ComputeDevice.cpu)`.
+
+With llamadart-native `v1.2.0-7` or later, dispose existing models normally.
+An older runtime override can end the process when disposing an affected
+model after device loss. Update the runtime before relying on in-process
+recovery.
+
 ### Exiting with a model loaded
 
 On macOS Metal, ggml aborts a process that exits with a model, context,
@@ -779,7 +797,7 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-Native `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5` and `v1.2.0-6` each change the
+Native `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5` through `v1.2.0-7` each change the
 runtime build identity. After any of these upgrades, identities saved with the
 preceding build fail `matches()`. Evaluate the prompt again and save a new
 state file.

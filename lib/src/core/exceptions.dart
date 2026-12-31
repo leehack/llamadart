@@ -101,10 +101,11 @@ class LlamaContextException extends LlamaException {
   LlamaContextException(super.message, [super.details]);
 }
 
-/// The Stable Diffusion runtime lost a GPU device, such as after a driver reset.
+/// A native runtime lost a GPU device, such as after a driver reset.
 ///
 /// Restart the app process to use the GPU again, or load an explicit CPU engine
-/// with `ComputeDevice.cpu`. Existing engines can still be disposed.
+/// with `ComputeDevice.cpu`. For llama.cpp, safe disposal after a Vulkan
+/// device loss requires llamadart-native v1.2.0-7 or later.
 class LlamaGpuDeviceLostException extends LlamaException {
   /// Creates an error reporting a process-wide GPU device loss.
   LlamaGpuDeviceLostException(super.message, [super.details]);

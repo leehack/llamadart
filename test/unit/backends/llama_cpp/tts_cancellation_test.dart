@@ -44,6 +44,7 @@ class _Synthesis {
   final _error = 'fake prompt failure'.toNativeUtf8();
   late final FakeNativeBarrier barrier = FakeNativeBarrier(
     real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+    hasGpuDeviceLost: true,
   );
   late final LlamaCppObjectCalls objectCalls;
   late final LlamaCppService _service;
@@ -379,6 +380,35 @@ void main() {
   }
 
   test(
+    'keeps legacy Vulkan prompt cancellation with the loss latch set',
+    () async {
+      synthesis.objectCalls.failures.trackVulkan(
+        Pointer<mtmd_context>.fromAddress(_Synthesis._projector),
+      );
+      synthesis.idleAttachStatus = _invalidState;
+      synthesis.promptStatus = _upstreamError;
+      synthesis.onPrompt = () {
+        synthesis.flag.value = 1;
+        synthesis.barrier.clear();
+        synthesis.barrier.gpuDeviceLost = true;
+      };
+
+      await expectLater(synthesis.run(), throwsA(_cancelError));
+      expect(synthesis.calls, [
+        'init',
+        'attach idle',
+        'start',
+        'attach active',
+        'install abort',
+        'prompt 1',
+        'clear abort',
+        'reset',
+        'free',
+      ]);
+    },
+  );
+
+  test(
     'keeps a prompt failure with a raised byte if no callback was installed',
     () async {
       synthesis.hasAbortCallback = false;
@@ -479,6 +509,63 @@ void main() {
       ]);
     },
   );
+
+  for (final startup in [false, true]) {
+    test(
+      'Vulkan audio status-only loss during ${startup ? 'startup' : 'generation'}',
+      () async {
+        synthesis.objectCalls.failures.trackVulkan(
+          Pointer<mtmd_context>.fromAddress(_Synthesis._projector),
+        );
+        if (startup) {
+          synthesis.startStatus = _upstreamError;
+          synthesis.barrier.clear();
+          synthesis.barrier.gpuDeviceLost = true;
+        } else {
+          synthesis.generationStatus = _upstreamError;
+          synthesis.onGenerate = () {
+            synthesis.barrier.clear();
+            synthesis.barrier.gpuDeviceLost = true;
+          };
+        }
+        await expectLater(
+          synthesis.run(),
+          throwsA(
+            isA<LlamaGpuDeviceLostException>().having(
+              (error) => error.details,
+              'details',
+              isNull,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  for (final offloadsLayers in [false, true]) {
+    test(
+      'audio failure after Vulkan loss with offloaded layers $offloadsLayers',
+      () async {
+        synthesis.objectCalls.failures.trackVulkan(
+          synthesis.contextPointer,
+          offloadsLayers: offloadsLayers,
+        );
+        synthesis.generationStatus = _upstreamError;
+        synthesis.onGenerate = () {
+          synthesis.barrier.clear();
+          synthesis.barrier.gpuDeviceLost = true;
+        };
+        await expectLater(
+          synthesis.run(),
+          throwsA(
+            offloadsLayers
+                ? isA<LlamaGpuDeviceLostException>()
+                : isA<LlamaTextToSpeechException>(),
+          ),
+        );
+      },
+    );
+  }
 
   test(
     'reports a caught C++ exception with a raised byte and skips free-only clear',

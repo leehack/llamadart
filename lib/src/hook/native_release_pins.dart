@@ -5,11 +5,11 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.2.0-6';
+const llamaCppTag = 'v1.2.0-7';
 
 /// The `llamadart-native` commit the [llamaCppTag] release was built from, as
 /// its `assets.json` records it, or empty for a release without one.
-const llamaCppNativeCommit = '167a41139af08dbc71cffdc2ad4255afb3bc1b6f';
+const llamaCppNativeCommit = '18122d7e615e3521741ea34eddf890377c2c9629';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -36,8 +36,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.2.0-6':
-      '6f20dd7aa1ba21a9d889102be24b315962fc85889564b59920abc7e08d17ee32',
+  'v1.2.0-7':
+      '656d0fda8c378e1cf8839ea003074c409e9f0ab1cb1936a977027dc361c08ae4',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -47,27 +47,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      '8603722362ca45d8667a3f3b94799f3a430c37c671061e018623d5d7493e4ce9',
+      '14f130ed49f01a70d74f73562ccfd37fa694960fd76ea6374836c369198c7522',
   'android-x64':
-      'abcf281595a020465c4362b33ac03662216f478c5162c7dfd91bd3b1729432e8',
+      'ad98ab7459ff9daed9c05302918917513c6d2fc4fce6dc127162912826d42c07',
   'ios-arm64':
-      'b6fee77715b6b9eb252eb25b705926f6811525a2fa193e811b7239c9f0657df3',
+      'fb8d628dabd9fab9b4d5c487895b61a94c4a4910bd1dd38cb9489d3c143521ad',
   'ios-arm64-sim':
-      '632d326996c979283f1d61f9563c5f1b15c10e970c1c0b8aeb71853967fb7458',
+      'c73b337178c25df03e8ebc2531a771b610e3d3bfa857d90f544d2a13f8830c4c',
   'ios-x86_64-sim':
-      '5a8b65b7b88887d0c36df7ad497f6bf2564ed47dbf98a597fd2b3171ae7047e5',
+      '404f7221bc6d6c9023a27e72a6662a6d4c0956ebf2daeb3ef7e884c4b2bac167',
   'linux-arm64':
-      'a364854dd4d5e138ac0b7d14ab76bb2bb7fbecdd28eb7bca9eaf1079e56699ff',
+      '411fe0b4dc45aa169d7d713cac0ae00d0c7e04414d4f918bf22735012e24df4b',
   'linux-x64':
-      'ef42471b8af9f223054981124579d021ae344fd67ee4cd5b21923a66b67083d1',
+      '206e2c2abf5adbb8c4e086e81b2d16f262a90ebe71b089e33ccf886439f4f69b',
   'macos-arm64':
-      'b6f73ad5d432adf6292c0dfbe05257824fc65825ed229966002a60cc48bd6c00',
+      '47c4a9c4070a497479eafea646dcf46175c4ad3f0b155f08a9eaa733dbcff8ee',
   'macos-x86_64':
-      '2a9e4293958a39875642b441d167ba50ad5e48ab51388bd453bb17e1d9fa9c8e',
+      '0356081242b1f40afce6c0c03a66139a84f5dde7ba324dd829cb080eafb39764',
   'windows-arm64':
-      '9093a6701ac7ef299fb1296533eaace4a5d112ef61d9db5a08dafd4746341802',
+      'd72469b0ef7da3207dc1e66dabf668cc1dd33dead2782de9fe14b8e1c3fbbe75',
   'windows-x64':
-      '9bddf417d4271ea089f60f3da7f153c303262ba113a4e9e4b79cfed9edb8c3cf',
+      '89c6fc1cd14a8184cc921224a56703f426f9707aa0ca1e8333135bd30d5bd522',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -108,22 +108,22 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'android-arm64',
     backend: 'hexagon',
     archive: 'android-arm64-hexagon',
-    sha256: '63b485c0b44e2c076c13a011db25e52d014c5bfbf0349af273cc9b118f915f9d',
-    size: 6490944,
+    sha256: 'c2030af0460a0e1b5a31f40cb2eabbfc9ce575106a691f327c8bc1d8929fa7de',
+    size: 6490940,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'linux-x64',
     backend: 'openvino',
     archive: 'linux-x64-openvino',
-    sha256: '48972fbe5973ef4af921e21f9e0f1cda3f1a3881b96bd2dbb5426032c4d448e1',
-    size: 12935243,
+    sha256: '3a7dd624d565eeea5209160c7882c486e59f873225960f11a428ab1ef5fed6ed',
+    size: 12935252,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: 'e210d2bfa80074d1b008afa3b16155d1a0b08e88a0b6edf650790285716d0184',
-    size: 784385465,
+    sha256: '0d7e393660d9bd564e558ca37453e119419f7afc4a739a03e949f9d07120bd8d',
+    size: 784380023,
   ),
 ];
 

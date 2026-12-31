@@ -1275,6 +1275,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       if (e is LlamaUnsupportedException ||
           e is LlamaModelFormatException ||
           e is LlamaGpuMemoryFitException ||
+          e is LlamaGpuDeviceLostException ||
           e is LlamaCppCudaRuntimeException) {
         rethrow;
       }
@@ -1687,7 +1688,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         _redactedErrorDetails(e, url),
         stackTrace,
       );
-      if (e is LlamaUnsupportedException) {
+      if (e is LlamaUnsupportedException || e is LlamaGpuDeviceLostException) {
         rethrow;
       }
       if (e is UnsupportedError) {

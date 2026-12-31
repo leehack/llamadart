@@ -10,6 +10,8 @@ import 'package:llamadart/src/backends/llama_cpp/model_fd_api.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
 
+import '../../../support/fake_native_barrier.dart';
+
 const _symbols = [
   'llama_dart_model_fd_api_version',
   'llama_dart_model_load_from_fd',
@@ -277,6 +279,49 @@ void main() {
         );
       });
     }
+
+    test('a Vulkan descriptor refusal can follow process-wide device loss', () {
+      final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+      addTearDown(barrier.dispose);
+      final subject = LlamaCppObjectCalls.tracked(
+        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        barrier: barrier.api,
+        modelFdResolver: () => ModelFdApi(
+          load: (_, _, _, out) {
+            out.value = nullptr;
+            barrier.catchException(
+              'llama.cpp could not load a GGUF model from the file descriptor '
+              '(not a GGUF, truncated, unsupported, not mappable, or cancelled); '
+              'see the llama.cpp log',
+            );
+            return ModelFdStatus.loadFailed.value;
+          },
+          ownerLoad: (_, _, _, _, _) => throw UnimplementedError(),
+        ),
+      );
+      void load({required bool usesVulkan}) => subject.loadModelFromDescriptor(
+        7,
+        9,
+        llama_model_default_params(),
+        usesVulkan: usesVulkan,
+      );
+      expect(() => load(usesVulkan: true), throwsA(isA<LlamaModelException>()));
+      barrier.gpuDeviceLost = true;
+      expect(
+        () => load(usesVulkan: false),
+        throwsA(isA<LlamaModelException>()),
+      );
+      expect(
+        () => load(usesVulkan: true),
+        throwsA(
+          isA<LlamaGpuDeviceLostException>().having(
+            (e) => e.message,
+            'message',
+            contains('failed after a Vulkan GPU device was lost'),
+          ),
+        ),
+      );
+    });
 
     test('a success without a model is a failure, not a null model', () {
       final subject = calls(

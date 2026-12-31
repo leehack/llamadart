@@ -1126,6 +1126,12 @@ runtimes keep their existing sampler routes. The hook, Windows CUDA runtime
 installer and Apple SwiftPM companion use the new release checksums. The hook
 records `0.39.0` as the first matching companion release.
 
+The [`v1.2.0-7` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-7)
+keeps the upstream commit and adds `llama_dart_gpu_device_lost`. Vulkan
+device loss no longer aborts the process when freeing affected objects.
+The hook, Windows CUDA runtime installer and Apple SwiftPM companion use
+the new release checksums. The first matching companion release is 0.39.0.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are
