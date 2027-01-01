@@ -618,8 +618,12 @@ void main() {
           );
           expect(
             () => service.createContext(model, params, reranking: true),
-            refuses(
-              'Clef models do not support reranking or parallel generation contexts.',
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (e) => e.message,
+                'diagnostic',
+                'Clef models do not support reranking.',
+              ),
             ),
           );
           expect(
