@@ -5,7 +5,7 @@ This document covers the major breaking upgrade paths.
 ## llama.cpp v1.3.0 runtime upgrade
 
 - Recreate prompt-cache state saved by any earlier release when upgrading
-  to native llama.cpp `v1.3.0` or Web bridge assets `v0.1.118`. Published core
+  to a native or Web runtime built from llama.cpp `v1.3.0`. Published core
   `0.39.0` uses llamadart-native `v1.2.0-7` and Web bridge assets `v0.1.117`.
   A compatible old raw session still loads without an error. Native and Web
   raw sessions carry no build identity, and these upgrades retain session

@@ -155,7 +155,7 @@ interface does not establish backend/model support; read `await engine.capabilit
 - Before restoring, verify model, adapter and projector digests and call
   `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+`, Web `v0.1.103+`).
   A compatible old raw session still loads without an error on native or Web.
-  Recreate earlier state on native `v1.3.0` or Web assets `v0.1.118`. Native `v1.2.0-2`,
+  Recreate earlier state on native or Web llama.cpp `v1.3.0`. Native `v1.2.0-2`,
   `v1.2.0-3` and `v1.2.0-5` through `v1.2.0-8` also changed build identity.
   `v1.2.0-1` changed the V layout for auto fallback. Restore with the saved flash attention mode.
   On CPU, `FlashAttention.auto` is off with F16 KV and on with quantized K or V.

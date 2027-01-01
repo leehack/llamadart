@@ -3,7 +3,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:llamadart/llamadart.dart';
 
-const String defaultBridgeAssetsTag = 'v0.1.117';
+const String defaultBridgeAssetsTag = 'v0.1.118';
 final _assetBase =
     'https://cdn.jsdelivr.net/npm/llama-web-bridge@'
     '${defaultBridgeAssetsTag.substring(1)}/dist/';

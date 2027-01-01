@@ -74,15 +74,15 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.117`.
+Default pinned tag in the example is `v0.1.118`.
 
-For the v0.1.118 update, llama.cpp v1.3.0 changes Qwen3 tokenization of
+llama.cpp v1.3.0 changes Qwen3 tokenization of
 literal ` </s>`. The Web reranking regression corpus uses an updated F32
 oracle for Qwen3. See [Web reranking](testing_matrix.md#web-reranking).
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.117 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.118 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -110,21 +110,21 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.117';
+  window.__llamadartBridgeAssetsTag = 'v0.1.118';
 </script>
 ```
 
-That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
-(`v1.2.0-8`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.117` differs from the native runtime tag
-`v1.2.0-8`. Provenance for this immutable consumer artifact: release `501124725`,
-tag commit `2e684ff4d2f295e6c98c86b43b968c97b03f3083`, bridge source
-`0d2a0be42787c9d214d9b9c4c73f53478c40a997`, and manifest SHA-256
-`4f69c03b333993f2c990ae40d7b2760f6dc079156b26e1db5b4b2c8b64d2a81a`.
+That release embeds llama.cpp `v1.3.0`, matching the `hook/build.dart` native pin
+(`v1.3.0`, both built from upstream llama.cpp `v1.3.0@f1abd29bce8675f9c57a8d970e8a520b37f87b2a`)
+even though the bridge asset tag `v0.1.118` differs from the native runtime tag
+`v1.3.0`. Provenance for this immutable consumer artifact: release `506811411`,
+tag commit `d52b509a0f4e9cabf66a9b800cc232763464d94c`, bridge source
+`12768c26c442f3f402a1d79fd62dbb07dab10a9b`, and manifest SHA-256
+`521efb35b3e65aab5ff703c971ce9847811c60c84811e119af0bd001616192aa`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
-The bridge manifest records native release `v1.2.0` as its build source.
+The bridge manifest records native release `v1.3.0` as its build source.
 
 With bridge assets `v0.1.114+`, when `flashAttention: auto` resolves to
 disabled on WebGPU without subgroups, llama.cpp recreates the empty KV cache

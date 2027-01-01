@@ -803,8 +803,8 @@ runtime build identity. After any of these upgrades, identities saved with the
 preceding build fail `matches()`. Evaluate the prompt again and save a new
 state file.
 
-Recreate saved state from earlier releases when upgrading to native
-`v1.3.0` or Web bridge assets `v0.1.118`. Both upgrades change the build
+Recreate saved state from earlier releases when upgrading to a native or Web
+build of llama.cpp `v1.3.0`. Both upgrades change the build
 identity and retain session version 11. A compatible old raw session still
 loads without an error. Compare identities before loading a file or bytes.
 
