@@ -645,11 +645,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.117`, which include the
+This llamadart version pins bridge assets `v0.1.118`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.117` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-8`.
+- The pinned `v0.1.118` bridge assets embed llama.cpp `v1.3.0`, matching the native runtime `v1.3.0`.
 - They run DFlash2 drafts, refuse text generation on diffusion language models,
   and reject lazy-grammar triggers over 4096 UTF-8 bytes.
 - Large requests use the Wasm heap. Inputs the runtime cannot marshal throw
@@ -699,7 +699,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.117 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.118 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -707,7 +707,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.117';
+  window.__llamadartBridgeAssetsTag = 'v0.1.118';
 </script>
 ```
 

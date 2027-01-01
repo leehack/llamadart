@@ -256,7 +256,7 @@ ggml-opencl admits only Adreno and Intel GPUs. At model load, llamadart
 also [refuses OpenCL on Adreno 750](./known-platform-issues#android).
 On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
 the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
-sidecar from the pinned `v1.2.0-8` release. The hook checks the pinned archive
+sidecar from the pinned `v1.3.0` release. The hook checks the pinned archive
 SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,
 and the core `libllamadart.so`. It emits `libggml-hexagon.so` as a native code
 asset and leaves the DSP skeletons for app-asset staging. Default builds skip
@@ -353,9 +353,10 @@ users.
   2 GB.
 - The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
   llamadart apps. `LlamaCppCudaRuntimeStore(directory: ...)` replaces it. Keep
-  it to 177 characters or fewer: NVIDIA's cublasLt does not load from a DLL
-  path over 250 characters (measured, not documented), and `checkHost()` and
-  `install()` refuse a longer directory before downloading.
+  it to 179 characters or fewer for the pinned v1.3.0 release. The cache path
+  includes the release tag. NVIDIA's cublasLt does not load from a DLL path
+  over 250 characters (measured, not documented). `checkHost()` and
+  `install()` refuse a directory that would exceed this limit before downloading.
 - Cancelled or interrupted downloads resume. `verify()` re-hashes every file.
 - A package upgrade that pins another runtime needs a new `install()`. Remove
   old ones with `list()` and `remove()`, where `isCurrent` is false.
@@ -416,7 +417,7 @@ directory receives all eight payload files, including the original
 `.dart_tool/llamadart/licenses/openvino/` when redistributing the sidecar.
 A local `llamadart_native_path` bundle must include the core, the manifest, all
 eight files and their notices. The sidecar requires glibc 2.38 or newer. The
-pinned `v1.2.0-8` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
+pinned `v1.3.0` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
 core refuses an earlier sidecar.
 
 The hook rejects requests on other exact bundle keys before downloading.
@@ -522,8 +523,8 @@ hooks:
   cores are written without leading zeros, and rebuild counters start at 1.
   List releases with
   `gh release list --repo leehack/llamadart-native --limit 20`.
-- This core loads only a runtime built from llama.cpp `v1.2.0`
-  (`7b923e60af99239b876f33c192b736623ab573cf`), which it checks from the
+- This core loads only a runtime built from llama.cpp `v1.3.0`
+  (`f1abd29bce8675f9c57a8d970e8a520b37f87b2a`), which it checks from the
   runtime's `llama_dart_build_identity` before the first by-value call. Any
   other build, including a runtime without that export, is refused with
   `LlamaUnsupportedException`; there is no override.
@@ -565,8 +566,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.2.0-8` runtime matches this core's FFI bindings. For a custom
-bundle, use the required llama.cpp commit above and preserve the pinned
+For a custom bundle, use the required llama.cpp commit above and preserve the
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.
 

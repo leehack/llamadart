@@ -10,10 +10,10 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 const _admitted =
-    'llamadart-native-build/1;llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;';
+    'llamadart-native-build/1;llama.cpp=f1abd29bce8675f9c57a8d970e8a520b37f87b2a;';
 
 const _refused =
-    'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
+    'llamadart-native-build/1;llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;';
 
 void main() {
   late Directory temp;
@@ -107,7 +107,7 @@ void main() {
 
   const modes = ['load', 'direct', 'windows', 'dynamic', 'mtmd-default'];
 
-  test('a legacy identity makes no by-value calls', () {
+  test('the v1.2.0-8 identity makes no by-value calls', () {
     return check([...modes, 'mtmd'], 'refused', 'identity', _refused);
   });
 

@@ -43,8 +43,9 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   to change the 2048-token default. Check `decisions.info.family` for the model family.
   Use finite numbers in JSON instructions, state and option descriptions.
   The GGUF carries its System One template. LFM3 d1 requires the qualified
-  text template, passes the original JSON instructions to it, and rejects
-  null instructions and `input_audio` instruction objects.
+  text template and uses Python `str()` formatting for non-string instructions
+  and option descriptions, matching llama.cpp v1.3.0. Structured state stays
+  JSON. LFM3 d1 rejects null instructions and `input_audio` instruction objects.
   vLLM d3 requires non-causal attention and accepts a null state.
   pplx-decider requires non-null state and supports causal and non-causal
   contexts. Both families pass JSON instructions to the GGUF template. An

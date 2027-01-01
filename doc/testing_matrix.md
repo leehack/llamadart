@@ -544,7 +544,7 @@ The local-only `rpc-offload-smoke` row builds the RPC module and two CPU workers
 from the pinned llama.cpp source with CMake and Ninja. On macOS or a Linux
 container, set
 `LLAMADART_LLAMA_CPP_SRC` to the clean source checkout at
-`7b923e60af99239b876f33c192b736623ab573cf`. Optionally set
+`f1abd29bce8675f9c57a8d970e8a520b37f87b2a`. Optionally set
 `LLAMADART_RPC_BUILD_DIR` for the build output.
 
 ```bash
@@ -1484,7 +1484,7 @@ Q4_K_M separately with the exact local GGUF and a fresh, empty absolute cache
 directory. Set `LLAMADART_OPENVINO_CACHE` to that directory.
 
 Generate an independent greedy oracle with upstream llama.cpp
-`7b923e60af99239b876f33c192b736623ab573cf` using the same GGUF, CPU, two threads,
+`f1abd29bce8675f9c57a8d970e8a520b37f87b2a` using the same GGUF, CPU, two threads,
 context size 512, seed 1, temperature zero and a completion budget of 16
 tokens. Use an exact token prompt and retain the generated IDs, for example
 from the raw completion endpoint of a pinned `llama-server`. Set
@@ -1550,7 +1550,9 @@ Stage the exact local model files under `build/web_reranking/models/`:
 | `qwen3.gguf` | `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF` Qwen3-Reranker-0.6B Q8_0 |
 
 The test checks each file against the SHA-256 in
-[`reference.json`](../test/fixtures/web_reranking/reference.json).
+[`reference.json`](../test/fixtures/web_reranking/reference.json). Qwen3 uses
+the F32 CPU oracle from llama.cpp v1.3.0, which changed how Qwen tokenizes
+literal ` </s>`. BGE and Jina retain their v1.2.0 oracle results.
 The runner fetches the default pinned bridge and a separate
 [legacy asset set](../test/fixtures/web_reranking/legacy_assets_tag.txt) for
 the old-asset and mixed-worker controls. To qualify a local bridge before
@@ -1571,8 +1573,9 @@ inversion may occur where the reference logit gap exceeds the model's gate.
 Run on a Chromium host with a working WebGPU adapter to verify the separate
 GPU refusal. That check requires active WebGPU and makes no GPU scoring claim.
 
-To regenerate the reference, build stock llama.cpp at the commit in the
-fixture with `GGML_NATIVE=OFF`, `GGML_METAL=OFF`, `GGML_BLAS=OFF`, and
+To regenerate a reference, build stock llama.cpp at its fixture commit
+(`oracle_llama_cpp_commit` if set on the model, otherwise `llama_cpp_commit`)
+with `GGML_NATIVE=OFF`, `GGML_METAL=OFF`, `GGML_BLAS=OFF`, and
 `GGML_ACCELERATE=ON` on macOS. Use the
 [pinned bridge oracle](https://github.com/leehack/llama-web-bridge/blob/6d4b7a7acaad828261d52a922b0fce7d4ddc8ad1/scripts/smoke/reranking_reference.cpp).
 Set `BRIDGE_SRC`, `LLAMA_SRC`, and `LLAMA_BUILD` to the pinned source and
@@ -2145,7 +2148,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5`, `v1.2.0-6`, `v1.2.0-7` and `v1.2.0-8`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5`, `v1.2.0-6`, `v1.2.0-7`, `v1.2.0-8` and `v1.3.0`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

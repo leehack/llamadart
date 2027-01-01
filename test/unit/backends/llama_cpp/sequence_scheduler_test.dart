@@ -769,9 +769,9 @@ void _testScheduler() {
     });
   }
 
-  test(
-    'a failed scheduler decode flushes a stop prefix, usage and logprobs',
-    () async {
+  for (final deviceLost in [false, true]) {
+    test('a failed scheduler decode flushes a stop prefix, usage and logprobs '
+        '(device lost: $deviceLost)', () async {
       final context = service.createParallelContext(model, _cpu, 2);
       final inbox = ReceivePort();
       final cancel = calloc<Int8>();
@@ -785,6 +785,12 @@ void _testScheduler() {
       recorder.decodeStatus = (_, _) {
         if (++decodes != 2) return null;
         expect(events, isEmpty);
+        if (deviceLost) {
+          barrier.catchException(
+            'ggml_vulkan: llamadart: device lost while synchronizing',
+          );
+          return llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
+        }
         return -3;
       };
       final stream = service.generateParallel(
@@ -817,12 +823,16 @@ void _testScheduler() {
           bytes.addAll(chunk);
           events.add('text');
         }),
-        throwsA(isA<LlamaInferenceException>()),
+        throwsA(
+          deviceLost
+              ? isA<LlamaGpuDeviceLostException>()
+              : isA<LlamaInferenceException>(),
+        ),
       );
       expect(bytes, [97]);
       expect(events, ['logprobs', 'usage', 'text']);
-    },
-  );
+    });
+  }
 
   test(
     'an entirely cancelled decode batch skips the Vulkan loss latch',

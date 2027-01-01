@@ -1,6 +1,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)
@@ -24,6 +25,10 @@ typedef struct {
 static int calls[13];
 
 typedef struct { int32_t token; float bias; } logit_bias;
+typedef struct {
+    const char *type_names;
+    uint32_t type_mask;
+} speculative_params_prefix;
 static logit_bias recorded_bias[3];
 static int32_t recorded_count;
 static bool recorded_ignore_eos;
@@ -33,9 +38,13 @@ EXPORT bool fixture_ignore_eos(void) { return recorded_ignore_eos; }
 EXPORT int32_t fixture_bias_token(int32_t index) { return recorded_bias[index].token; }
 EXPORT float fixture_bias_value(int32_t index) { return recorded_bias[index].bias; }
 EXPORT const char *llama_dart_build_identity(void) {
-    return "llamadart-native-build/1;llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;";
+    return "llamadart-native-build/1;llama.cpp=f1abd29bce8675f9c57a8d970e8a520b37f87b2a;";
 }
 static void require_null(void *pointer) { if (pointer) abort(); }
+static void require_named_strategy(const speculative_params_prefix *params) {
+    if (params && (params->type_mask != 0 || !params->type_names ||
+                   strcmp(params->type_names, "ngram-simple") != 0)) abort();
+}
 EXPORT int fixture_context_params_size(void) { return sizeof(context_params); }
 EXPORT int fixture_batch_size(void) { return sizeof(batch); }
 EXPORT int fixture_call_count(int index) { return calls[index]; }
@@ -46,6 +55,7 @@ EXPORT context_params llama_context_default_params(void) {
 EXPORT void *llama_dart_speculative_init(void *model, void *draft, void *context,
                                         context_params params, void *config) {
     require_null(model); require_null(draft); require_null(context);
+    require_named_strategy(config);
     calls[config ? 10 : 0]++;
     return NULL;
 }
@@ -55,6 +65,7 @@ EXPORT void *llama_dart_speculative_init_ext(void *model, void *draft, void *con
                                             const logit_bias *biases, int32_t count,
                                             bool ignore_eos) {
     require_null(model); require_null(draft); require_null(context);
+    require_named_strategy(config);
     if (!config) {
         if (biases || count != 0 || ignore_eos) abort();
         calls[11]++;

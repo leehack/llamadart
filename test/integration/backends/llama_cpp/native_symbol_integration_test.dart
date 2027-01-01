@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
@@ -11,6 +12,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -551,27 +553,84 @@ void main() {
     );
 
     test('context batch constants match the pinned llama.cpp defaults', () {
+      requireAdmittedPrimaryRuntime(
+        isWindows: Platform.isWindows,
+        capability: 'Context defaults test',
+      );
       final params = llama_context_default_params();
 
       expect(params.n_batch, ModelParams.defaultBatchSize);
       expect(params.n_ubatch, ModelParams.defaultMicroBatchSize);
     });
 
-    test('v0.7.0 context defaults preserve fields around the expert cache', () {
-      // Qualified 64-bit C headers: the expert cache, its CPU share and the
-      // graph counters grow both structs passed by value across the FFI
-      // boundary.
-      expect(ffi.sizeOf<llama_context_params>(), 176);
-      expect(ffi.sizeOf<llama_perf_context_data>(), 56);
-      final params = llama_context_default_params();
+    test(
+      'llama.cpp v1.3.0 context and quantization defaults match the ABI',
+      () {
+        requireAdmittedPrimaryRuntime(
+          isWindows: Platform.isWindows,
+          capability: 'Context and quantization defaults test',
+        );
+        expect(ffi.sizeOf<llama_context_params>(), 200);
+        expect(ffi.sizeOf<llama_model_quantize_params>(), 144);
+        expect(ffi.sizeOf<llama_model_probe_data>(), 24);
+        expect(ffi.sizeOf<llama_perf_context_data>(), 56);
+        final params = llama_context_default_params();
 
-      expect(params.type_k, ggml_type.GGML_TYPE_F16);
-      expect(params.type_v, ggml_type.GGML_TYPE_F16);
-      expect(params.moe_cache_size, 0);
-      expect(params.abort_callback, ffi.nullptr);
-      expect(params.abort_callback_data, ffi.nullptr);
-      expect(params.embeddings, isFalse);
-      expect(params.offload_kqv, isTrue);
+        expect(params.type_k, ggml_type.GGML_TYPE_F16);
+        expect(params.type_v, ggml_type.GGML_TYPE_F16);
+        expect(params.type_act, ggml_type.GGML_TYPE_F32);
+        expect(params.moe_cache_size, 0);
+        expect(params.moe_cache_host_size, 0);
+        expect(params.kv_offload_dir, ffi.nullptr);
+        expect(params.abort_callback, ffi.nullptr);
+        expect(params.abort_callback_data, ffi.nullptr);
+        expect(params.embeddings, isFalse);
+        expect(params.offload_kqv, isTrue);
+        expect(llama_model_quantize_default_params().dkl_probes, ffi.nullptr);
+      },
+    );
+
+    test('v1.3.0 generated struct fields use the reviewed 64-bit offsets', () {
+      using((arena) {
+        final context = arena<llama_context_params>();
+        context.ref
+          ..type_actAsInt = 112
+          ..moe_cache_size = 120
+          ..moe_cache_cpu_share = 0.5
+          ..moe_cache_host_size = 136
+          ..kv_offload_dir = ffi.Pointer.fromAddress(144)
+          ..abort_callback = ffi.Pointer.fromAddress(152)
+          ..abort_callback_data = ffi.Pointer.fromAddress(160)
+          ..embeddings = true
+          ..kv_unified = true
+          ..samplers = ffi.Pointer.fromAddress(176)
+          ..n_samplers = 184
+          ..ctx_other = ffi.Pointer.fromAddress(192);
+        final bytes = ByteData.sublistView(
+          context.cast<ffi.Uint8>().asTypedList(
+            ffi.sizeOf<llama_context_params>(),
+          ),
+        );
+        expect(bytes.getInt32(112, Endian.host), 112);
+        expect(bytes.getFloat32(128, Endian.host), 0.5);
+        expect(bytes.getUint8(168), 1);
+        expect(bytes.getUint8(173), 1);
+        for (final offset in [120, 136, 144, 152, 160, 176, 184, 192]) {
+          expect(
+            bytes.getUint64(offset, Endian.host),
+            offset,
+            reason: '$offset',
+          );
+        }
+        final quantize = arena<llama_model_quantize_params>();
+        quantize.ref.dkl_probes = ffi.Pointer.fromAddress(136);
+        final quantizeBytes = ByteData.sublistView(
+          quantize.cast<ffi.Uint8>().asTypedList(
+            ffi.sizeOf<llama_model_quantize_params>(),
+          ),
+        );
+        expect(quantizeBytes.getUint64(136, Endian.host), 136);
+      });
     });
 
     test('v0.7.0-1 processing wrappers are declared and exported', () {
@@ -1415,7 +1474,7 @@ void main() {
       expect(fallback, contains('catch(_){returnnull;}'));
     });
 
-    test('Matches the llama.cpp v1.2.0 mtmd helper struct layouts', () {
+    test('Matches the llama.cpp v1.3.0 mtmd helper struct layouts', () {
       expect(ffi.sizeOf<mtmd_helper_init_opt>(), 56);
       expect(ffi.sizeOf<mtmd_helper_video_init_params>(), 48);
       expect(ffi.sizeOf<mtmd_helper_video_stream_info>(), 28);

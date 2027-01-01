@@ -796,7 +796,7 @@ Use this checklist in native sync PRs:
   `lib/src/backends/llama_cpp/loaded_module_registration.dart`; its test fails
   until then.
 - Optional RPC peers must speak the protocol version of the pinned llama.cpp
-  (12.0.0 from llama.cpp `v1.2.0`); the core does not use RPC itself.
+  (12.0.0 in llama.cpp `v1.3.0`); the core does not use RPC itself.
 - Update public docs that mention the pinned native versions or source table.
 
 ## Companion package release handoff
@@ -1136,6 +1136,15 @@ The [`v1.2.0-8` wrapper rebuild](https://github.com/leehack/llamadart-native/rel
 keeps the upstream commit and adds six decision label and pool-span exports.
 The generated bindings declare them for future use. The hook records companion
 `0.40.0` as the first matching SwiftPM release.
+
+The v1.3.0 bindings match upstream commit
+`f1abd29bce8675f9c57a8d970e8a520b37f87b2a`. The context and quantization
+structs grow to 200 and 144 bytes on 64-bit targets. Context creation leaves
+`type_act` at F32, `moe_cache_host_size` at zero and `kv_offload_dir` null.
+Speculation sends the strategy names to the wrapper. DFly remains unsupported.
+The owner builds Hexagon with Android NDK r29. See the
+[owner qualification](https://github.com/leehack/llamadart-native/blob/60ac9fbebb8e4d6d6be8a49e6bdfec34afa7f3d6/docs/v130_qualification.md)
+for the ABI and Vulkan changes.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

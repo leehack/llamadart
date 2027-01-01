@@ -126,7 +126,7 @@ that Dart selects, such as `Vulkan0`, followed by `orange.ppm`, and run with
 comparison uses 512×512 at 12 steps. Set `LLAMADART_IP_ADAPTER_NATIVE_RGB`
 to the matching PPM. Vulkan also compares a 512×512/12-step default-kernel
 render with the reference and reports its mean absolute RGB error as
-`vulkanDefaultMae`. The error must be below 12 RGB levels and below half
+`vulkanDefaultMae`. The error must be below 6 RGB levels and below half
 the distance from the reference to the same-backend unconditioned render.
 The Metal calibration measured 0.38 levels with default kernels and 81.38
 without conditioning. This leaves room for backend drift while requiring

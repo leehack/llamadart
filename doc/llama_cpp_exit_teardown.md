@@ -697,7 +697,10 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   object it leaves undefined is refused afterwards and usable again once
   freed and recreated, and nothing created stays unfreed. A failure inside
   DRY setup is a `LlamaInferenceException` and the next generation runs, and
-  a barrier without the DRY export calls upstream. It also loads a state file
+  a barrier without the DRY export calls upstream. An exception during a
+  Vulkan decode wait delivers buffered text and then
+  `LlamaGpuDeviceLostException` in serial, speculative and co-batched
+  generation. The suite also loads a state file
   written by llama.cpp `v0.5.0`.
 - `test/unit/backends/llama_cpp/vulkan_device_probe_test.dart`,
   `load_device_selection_test.dart` and the "Vulkan" groups of
@@ -705,7 +708,7 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   version check of a load, and the cap on each subgroup size, through an
   injected registry and injected facts. No default-CI test reads a real
   Vulkan device.
-- No test forces an exception through speculative decoding, the
+- No test forces an exception inside the native speculative draft calls, the
   reasoning-budget sampler or TTS synthesis: those functions are resolved
   inside the service and have no stand-in. The TTS capability probe is the
   exception: `exit_teardown_api_test.dart` and

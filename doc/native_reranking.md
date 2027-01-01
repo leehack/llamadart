@@ -9,13 +9,15 @@ LoRA/projector input; dispose frees owned engines and leaves borrowed ones alive
 wrapper and optional `BackendReranking` SPI are additive: `LlamaEngine`, its
 exported extensions and existing backend interfaces gain no members.
 
-Pair framing follows llama.cpp v1.2.0
-(`7b923e60af99239b876f33c192b736623ab573cf`). For named templates,
+Pair framing follows llama.cpp v1.3.0
+(`f1abd29bce8675f9c57a8d970e8a520b37f87b2a`). For named templates,
 `tools/server/server-common.cpp:format_rerank_template` substitutes placeholders
 in one pass over the original template. Placeholder text inside either input
 stays literal. Output zero matches `/rerank`.
 All `n_cls_out` values and optional labels are copied before another pass.
 Native Qwen3 softmax is retained, and other scores are not normalized.
+Qwen3 inputs that contain the literal text ` </s>` can score differently after
+the v1.3.0 tokenizer update. Recompute cached scores for affected inputs.
 
 ## Contract and validation boundaries
 
@@ -56,13 +58,13 @@ are needed. On macOS, the example below makes a portable CPU/Metal oracle withou
 ```bash
 mkdir -p .dart_tool/rerank_oracle/source
 # LLAMA_CPP_CHECKOUT names the existing upstream source checkout.
-git -C "$LLAMA_CPP_CHECKOUT" archive 7b923e60af99239b876f33c192b736623ab573cf \
+git -C "$LLAMA_CPP_CHECKOUT" archive f1abd29bce8675f9c57a8d970e8a520b37f87b2a \
   | tar -x -C .dart_tool/rerank_oracle/source
 cmake -S .dart_tool/rerank_oracle/source -B .dart_tool/rerank_oracle/build \
   -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON \
   -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_METAL_USE_BF16=OFF \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON \
-  -DLLAMA_BUILD_COMMIT=7b923e60af99239b876f33c192b736623ab573cf \
+  -DLLAMA_BUILD_COMMIT=f1abd29bce8675f9c57a8d970e8a520b37f87b2a \
   -DLLAMA_BUILD_NUMBER=0
 cmake --build .dart_tool/rerank_oracle/build --target llama-server -j 4
 clang++ -std=c++17 test/fixtures/reranking/upstream_oracle.cpp \

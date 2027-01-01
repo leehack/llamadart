@@ -5709,9 +5709,13 @@ class LlamaCppService {
     if (clefDecision && !_calls.supportsDecisionPoolSpans) {
       throw LlamaUnsupportedException(clefPoolSpanRuntimeRequirement);
     }
-    if (clef && (reranking || parallelGenerationSlots > 1)) {
+    if (clef && reranking) {
+      throw LlamaUnsupportedException('Clef models do not support reranking.');
+    }
+    if (clef && parallelGenerationSlots > 1) {
       throw LlamaUnsupportedException(
-        'Clef models do not support reranking or parallel generation contexts.',
+        'Clef models do not support parallel generation contexts. '
+        'Set maxParallelGenerations: 1 for generation.',
       );
     }
     if (params.speculativeRollbackTokenMax > 0) {

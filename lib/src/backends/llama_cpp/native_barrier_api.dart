@@ -480,7 +480,8 @@ final class NativeCallFailures {
   final bool isWindows;
 
   static final _vulkanDeviceLost = RegExp(
-    r'vk::[^\r\n]*: ErrorDeviceLost|ggml_vulkan: device lost on ',
+    r'vk::[^\r\n]*: ErrorDeviceLost|ggml_vulkan: device lost on '
+    r'|ggml_vulkan: llamadart: device lost (?:while synchronizing|while waiting for an event|during a buffer copy)',
   );
 
   final _freeOnly = <int, ({String call, String? recovery})>{};
