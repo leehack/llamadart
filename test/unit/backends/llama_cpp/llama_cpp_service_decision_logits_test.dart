@@ -627,9 +627,7 @@ void main() {
               model,
               params.copyWith(maxParallelGenerations: 2),
             ),
-            refuses(
-              'Clef models do not support reranking or parallel generation contexts.',
-            ),
+            refuses('Set maxParallelGenerations: 1 for generation.'),
           );
           expect(recording.contextOutput, hasLength(1));
           expect(recording.decodedTokens, isEmpty);

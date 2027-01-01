@@ -5711,7 +5711,8 @@ class LlamaCppService {
     }
     if (clef && (reranking || parallelGenerationSlots > 1)) {
       throw LlamaUnsupportedException(
-        'Clef models do not support reranking or parallel generation contexts.',
+        'Clef models do not support reranking or parallel generation contexts. '
+        'Set maxParallelGenerations: 1 for generation.',
       );
     }
     if (params.speculativeRollbackTokenMax > 0) {
