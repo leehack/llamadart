@@ -1574,8 +1574,9 @@ final class LlamaCppObjectCalls {
       try {
         spellings[token] = text.cast<Utf8>().toDartString();
       } on FormatException {
-        // Invalid UTF-8 spellings cannot occur in user text.
-        continue;
+        throw LlamaUnsupportedException(
+          'The Nemotron decision GGUF spelling for token id $token is not valid UTF-8.',
+        );
       }
     }
     return (

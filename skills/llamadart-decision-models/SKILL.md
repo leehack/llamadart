@@ -34,12 +34,13 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   per question, with no text generation. Laya needs a ModernBERT
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
-- Load LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 Decision with `DecisionEngine.load(DecisionModel.gguf(source))` on
-  native llama.cpp. LFM3 d1, vLLM d3 and pplx-decider were validated on macOS
-  arm64 CPU and Metal. Nemotron was validated on macOS arm64 Metal. The engine
-  reads one text question per pass, including in batch
-  and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
-  2048-token default. Check `decisions.info.family` for the model family.
+- Load LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 Decision with
+  `DecisionEngine.load(DecisionModel.gguf(source))` on native llama.cpp.
+  LFM3 d1, vLLM d3 and pplx-decider were validated only on macOS arm64 CPU
+  and Metal. Nemotron was validated only on macOS arm64 Metal. Other native
+  platforms are untested. The engine reads one text question per pass,
+  including in batch and task APIs. Set `DecisionModelParams.maxInputTokens`
+  to change the 2048-token default. Check `decisions.info.family` for the model family.
   Use finite numbers in JSON state and option descriptions. The GGUF carries
   its System One template. LFM3 d1 requires the qualified text template.
   vLLM d3 requires non-causal attention and accepts a null state.

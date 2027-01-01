@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
@@ -266,7 +267,7 @@ void main() {
           final bytes = fixture.readAsBytesSync();
           final at = bytes.indexOf(0x3c);
           expect(bytes.sublist(at, at + 5), '<unk>'.codeUnits);
-          bytes[at + 1] = 0xff;
+          bytes.setAll(at, utf8.encode('ab😀').take(5));
           fixture.writeAsBytesSync(bytes);
         }
         final labelReads = <(int, int)>[];
@@ -307,14 +308,17 @@ void main() {
           'nvidia-nemotron-decision',
         );
         final handle = service.createContext(model, params);
-        if (badLabel) {
+        if (badLabel || badSpelling) {
           expect(
             () => service.decisionLogitsInfo(handle),
             throwsA(
               isA<LlamaUnsupportedException>().having(
                 (error) => error.message,
                 'message',
-                contains('UTF-8'),
+                allOf(
+                  contains('UTF-8'),
+                  contains(badLabel ? 'label at index 1' : 'token id 0'),
+                ),
               ),
             ),
           );
@@ -326,7 +330,7 @@ void main() {
           expect(info.maskTokenId, 2);
           expect(info.maxTrainContextTokens, 96);
           expect(info.controlOrUnknownTokenTexts, {
-            if (!badSpelling) 0: '<unk>',
+            0: '<unk>',
             1: '<s>',
             2: '</s>',
           });

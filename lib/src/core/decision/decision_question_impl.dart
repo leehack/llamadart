@@ -202,10 +202,11 @@ final class ScoreQuestion extends DecisionQuestion {
 final class NoulQuestion extends DecisionQuestion {
   /// Creates a yes/no question with optional descriptions of each answer.
   ///
-  /// A `null` description uses the model family's default text. vLLM d3 and
-  /// pplx-decider also use the template's default text for an empty string.
-  /// Nemotron preserves an empty string and treats null as an omitted
-  /// description. The llama.cpp server passes an explicit null through.
+  /// Laya, vLLM d3 and pplx-decider use default text for a null or empty
+  /// description. Nemotron uses default text for null and preserves empty
+  /// strings. LFM3 d1 preserves empty strings and omits the criteria lines
+  /// when both descriptions are null.
+  ///
   /// Throws [LlamaDecisionException] when [instructions] or a description
   /// is not JSON-like.
   NoulQuestion(Object instructions, {Object? whenTrue, Object? whenFalse})
