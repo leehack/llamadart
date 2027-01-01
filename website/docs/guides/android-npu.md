@@ -415,7 +415,7 @@ android {
 ```
 
 4. The hook caches the verified sidecar under
-   `.dart_tool/llamadart/native_bundles_v2/v1.2.0-8/android-arm64-hexagon/extracted/`
+   `.dart_tool/llamadart/native_bundles_v2/v1.3.0/android-arm64-hexagon/extracted/`
    in the llamadart package directory. It emits `libggml-hexagon.so` as a native
    code asset. Stage `hexagon-assets.json`, `HEXAGON-NOTICES.txt` and the
    `assets/hexagon/libggml-htp-v*.so` skeletons as app assets. Preserve the

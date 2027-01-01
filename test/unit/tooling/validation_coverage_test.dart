@@ -564,7 +564,7 @@ void main() {
     expect(
       (hexagon['exemption'] as Map)['reason'],
       allOf([
-        contains('published v1.2.0-8 Hexagon sidecar'),
+        contains('published v1.3.0 Hexagon sidecar'),
         contains('android-llama-cpp-hexagon'),
         contains('verified the installed v1.2.0 host libraries'),
         contains('Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75'),

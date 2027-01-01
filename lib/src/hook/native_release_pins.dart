@@ -5,11 +5,11 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.2.0-8';
+const llamaCppTag = 'v1.3.0';
 
 /// The `llamadart-native` commit the [llamaCppTag] release was built from, as
 /// its `assets.json` records it, or empty for a release without one.
-const llamaCppNativeCommit = '64221b58e4339af53022b9ba27eb2127955df22f';
+const llamaCppNativeCommit = '60ac9fbebb8e4d6d6be8a49e6bdfec34afa7f3d6';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -36,8 +36,7 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.2.0-8':
-      '09fc1e029a830e41af24d7ae00212d15a46f175b69c14da321ffaae62d9de493',
+  'v1.3.0': '1bf3b46ac9dd3892419cfa6029b91d91b4efdb89c26907e3469cadba09de295d',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -47,27 +46,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      '791fc6f15cbd360085ae6fce0c5f6a0aa1534f152191292091e1adec31f4945f',
+      '99100961d88db38b3e5464deb2585a80bbd522bcaff81a1abe6de10716359a29',
   'android-x64':
-      '01c489809cae1fe1f8ce8fa6fc1f42b2340c51dfeb07d0db7b73a9f1d7d3d833',
+      'c9c85c4dc59a2b3919855714505865df92f5c4f7aa6da40e949b9e6cf8873c39',
   'ios-arm64':
-      '9a2207430d08f51394911fc4e638f4125f39bd0620f81941192b56f175d9ea37',
+      'bc8964a0b2a4dc96625dcf44c7e02a1afc0ef23368d9f502139755b64b48f663',
   'ios-arm64-sim':
-      'fbba7b573da23be1f54e9a47cdd90a591f538738aff89bdc438e2ccbdcba988f',
+      'c3339562c7ab6bb12a803ba479d8cddff90464a350f30cb2e6dadaeac2e7d4e8',
   'ios-x86_64-sim':
-      '02f2bfb415a1343516f0e83422d0ea92ba0e991c96b7bf83f8eb664daec4444d',
+      '945bb83b479cc06af2134d27469a3d18ce91e952a8f763e13232fbcd067864f4',
   'linux-arm64':
-      '5b1747edef39e44be7325c7d960f13741f41b80328caeae743eaf0255863d05c',
+      '2468b9c4d8bc09315ca67c8979f87146de97f2106723227d47395fea71a085d6',
   'linux-x64':
-      'be4f4a4f7a761191a4923bfdf3e9422118d969759906ada8bb0f8c76b0b05377',
+      '818144d9040e33bd9b918065f0855802845c418ff170dd54ec6d4b5fcaa7fd48',
   'macos-arm64':
-      '4cee4f5215b9e6797eb5395914b7b7959b1c4f997dc362987dc78362d8c86f6d',
+      '8cf40189ec4ae77489779d1f2c06e79ce6db3586987cb426fda0f4705fd6ad75',
   'macos-x86_64':
-      '1e49463d7cd2c8059c09b36ed5cc9202aad3db6d370615d076398867dcc8de23',
+      'ec874c5fd0155bed3149feb9edd9f3b555ce78d485c5941bf7c6a7e8c6021b1e',
   'windows-arm64':
-      '3a083612f506e4106824f4d80383cd01b71c55cf6d99c5f8632b6296e68a43ef',
+      '57fd186bdba5f994a53381d1410e5514ecb1b146f574db40536fb53c99de051a',
   'windows-x64':
-      '336cf02ba5836493ccb3325bceab39a3101114d45e996df874fda57b1074e601',
+      '0b60b6725730496077c5ce594fbeac51d8e4e5a6978d398e3754365db9b70023',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -108,22 +107,22 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'android-arm64',
     backend: 'hexagon',
     archive: 'android-arm64-hexagon',
-    sha256: '1120f1b7dc78f6e082eed3f6b3fcaf7723a3c7a5ecb0cdc02bd1b5b472de1196',
-    size: 6490939,
+    sha256: '4dba4df86e97034e97f1670c3c628bdff7b4d867da5edf0ad7c95aaee2e1f81e',
+    size: 6502985,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'linux-x64',
     backend: 'openvino',
     archive: 'linux-x64-openvino',
-    sha256: '997f8b1040840fa743389786c3a53ce3fd08f11991896523730980558f5e606c',
-    size: 12935252,
+    sha256: '0e69c30707eaec493bbd4f72bb3499e1ce707e30137ab761fa22733e2ecf488c',
+    size: 13103511,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: 'ee5df42ab494b16e3b6d4ae3ffe70ee4e9b17287aee471b6a0bf13f8c156b6e5',
-    size: 784390617,
+    sha256: '05d07a4dd3f269d4015d6cf2fd0205afcc5729d468b0bd463e1789ca11f4518c',
+    size: 786929218,
   ),
 ];
 

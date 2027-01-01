@@ -238,9 +238,24 @@ feature. For which runtime supports which feature, see the
   CPU route. Other Adreno devices, including the Tab S9's Adreno 740, can
   still use OpenCL.
   [llamadart-native#367](https://github.com/leehack/llamadart-native/issues/367).
+  On the Galaxy Tab S9 (Adreno 740), opt-in OpenCL with automatic flash
+  attention decoded 5–10% slower with llamadart-native `v1.3.0` than with
+  `v1.2.0-8`. [Native v1.3.0 qualification (#397)](https://github.com/leehack/llamadart-native/blob/65ee2ebc5406642dae91040aa8156aef4185d850/docs/v130_qualification.md).
 - Android llama.cpp Vulkan is experimental and device-dependent. The default
   `ComputeDevice.auto` without a backend preference runs on the CPU. Use
   `ComputeDevice.gpu` or prefer `GpuBackend.vulkan` to request Vulkan.
+
+  On a Pixel 9 Pro (Mali-G715 r51p0), with Qwen3 0.6B Q4_K_M, upgrading from
+  llamadart-native `v1.2.0-8` to `v1.3.0` increased first-token latency from
+  1.4 to 2.4 seconds, second-token latency from 0.14 to 0.60 seconds, and
+  later-token latency from 57 to 63 ms. Runtime shader compilation recurs at
+  each app start and can recur for new prompt shapes. Set
+  `GGML_VK_DISABLE_CODEGEN=1` in the process before the backend loads to avoid
+  the compilation pause, at a cost of about 2 ms per token. The default CPU
+  route avoids shader compilation and was faster in the same short test.
+  Other Mali phones were not measured in this comparison.
+  [Native v1.3.0 qualification (#397)](https://github.com/leehack/llamadart-native/blob/65ee2ebc5406642dae91040aa8156aef4185d850/docs/v130_qualification.md#known-slowdown-mali-g715-vulkan).
+
   Previously observed runtime
   failures: a Galaxy A35 (Mali-G68) is reported to time out in `llama_decode`
   ([#1092](https://github.com/leehack/llamadart/issues/1092)); a Galaxy S24
