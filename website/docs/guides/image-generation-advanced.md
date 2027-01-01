@@ -672,6 +672,11 @@ Qwen3-4B text encoder and standard 32-channel FLUX.2 Safetensors VAE.
 The VAE encodes each reference, and the transformer attends to them in
 order at each sampling step. This recipe needs no vision encoder.
 
+Linux and Windows x64 Vulkan admit the same GPU recipe with
+stable-diffusion-native v0.5.0-8 or later. The NVIDIA L4 and RTX 2080
+hardware runs are pending. AMD, Intel and integrated Vulkan GPUs are
+admitted and untested.
+
 ```dart
 final engine = await ImageGenerationEngine.load(
   ImageGenerationModel(

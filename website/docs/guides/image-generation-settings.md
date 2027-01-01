@@ -398,7 +398,7 @@ GPU with the largest usable budget. It can use an integrated GPU when no
 discrete GPU has a usable budget. The CPU overrides still apply to their
 assigned modules.
 
-Moving the text encoder or VAE to CPU disables Metal reference editing.
+Moving the text encoder or VAE to CPU disables reference editing on Metal and desktop Vulkan.
 `supportedReferenceEditingRecipes` is empty for that placement. The [memory check](./image-generation-memory-and-limits#memory-check) counts every weight against the
 device whatever the placement. The previous runtime was also tested with
 SD-Turbo on a Linux x64 Vulkan Tesla T4. The v0.4.0 measurements above cover

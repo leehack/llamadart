@@ -525,7 +525,10 @@ stable-diffusion-native `v0.5.0-7`. Dart matched the direct C++ RGB at
 512×512 and 1024×1024. The 512×512 PNG matched on repeat, after
 cancellation at step 1, and after reload. An incompatible text encoder
 was refused before loading, and a 520×512 request was refused before
-sampling. Base, CPU, other platforms and Web remain unqualified.
+sampling. Linux x64 Vulkan on NVIDIA L4 (24 GB) and Windows x64 Vulkan
+on RTX 2080 (8 GB) are pending on v0.5.0-8. Run both sizes unless a confirmed
+OOM followed by same-engine reuse limits the 8 GB GPU to 512×512 parity.
+Base, CPU and Web remain unqualified.
 See [the weights and run procedure](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
 
 ### Nucleus-Image text-to-image

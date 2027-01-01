@@ -1,4 +1,4 @@
-# ERNIE-Image-Turbo text-to-image on macOS Metal
+# ERNIE-Image-Turbo text-to-image
 
 The qualified recipe uses ERNIE-Image-Turbo Q4_K_M, Ministral-3-3B-Instruct-2512
 Q4_K_M and the 32-channel FLUX.2 VAE on macOS arm64 Metal. Give the files to
@@ -48,10 +48,9 @@ pixels.
 export LLAMADART_ERNIE_LLM="$WEIGHTS/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"
 export LLAMADART_ERNIE_VAE="$WEIGHTS/flux2-vae.safetensors"
 export LLAMADART_ERNIE_WRONG_LLM="$WEIGHTS/SmolLM2-135M-Instruct-Q2_K.gguf"
-export LLAMADART_ERNIE_DEVICE=gpu
-dart run tool/testing/run_local_e2e.dart --scenario image-ernie \
+dart run tool/testing/run_local_e2e.dart --scenario image-ernie --backend metal \
   --model-path "$WEIGHTS/ernie-image-turbo-Q4_K_M.gguf" --dry-run
-TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart --scenario image-ernie \
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart --scenario image-ernie --backend metal \
   --model-path "$WEIGHTS/ernie-image-turbo-Q4_K_M.gguf"
 ```
 
@@ -127,11 +126,65 @@ Missing LLM and VAE roles produced their respective diagnostic hints.
 Decoder mismatch coverage used unit fixtures. The optional real VAE and
 TAESD probes were unavailable.
 
+## Linux and Windows x64 Vulkan
+
+Use [v0.5.0-8](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-8)
+and the same weights and default model options. Select `[vulkan]` via
+`hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` in
+`example/basic_app/pubspec.yaml`. Use the same release archive for
+the direct C++ program and Dart. Pick the Vulkan slot reported for the
+GPU, such as `Vulkan0`. On NVIDIA, Dart enables diffusion flash attention
+and direct VAE convolution by default.
+
+Build the reference from the repository root. Set `runtime` to the
+extracted archive, `scratch` to a scratch directory and `fixtures` to
+`example/basic_app/test/fixtures`.
+
+```sh
+c++ -std=c++17 -O2 -I"$runtime/include" -L"$runtime/lib" \
+  -Wl,-rpath,"$runtime/lib" "$fixtures/image_ernie_native_reference.cpp" \
+  -lstable-diffusion -o "$scratch/ernie-reference"
+```
+
+In Windows x64 Developer PowerShell:
+
+```powershell
+cl.exe /nologo /std:c++17 /O2 /EHsc /DSD_BUILD_SHARED_LIB "/I$runtime\include" `
+  "/Fo$scratch\ernie-reference.obj" "/Fe$runtime\lib\ernie-reference.exe" `
+  "$fixtures/image_ernie_native_reference.cpp" "$runtime/lib/stable-diffusion.lib" `
+  /link /MACHINE:X64
+```
+
+Run the program with `DIFFUSION LLM VAE OUTPUT_DIR Vulkan0 on on 1024`.
+Set `LLAMADART_ERNIE_NATIVE_DIR` to the output directory and substitute
+`--backend vulkan` in the Dart command above. The runner requires the
+512×512 fox and 1024×1024 cat RGB files. Dart compares the default renders
+and the 512×512 flash-attention-off control with the C++ outputs. Initial
+Vulkan limits are RGB MAE below 12 overall and below 48 in every 32×32
+tile. The Metal flash-off control measured 1.91 overall and 32.49 in the
+worst tile. Recheck the margin on Vulkan. Keep the default 512×512
+repeats byte-identical.
+
+| GPU | Required sizes | Hardware result |
+| --- | --- | --- |
+| Linux x64 NVIDIA L4, 24 GB | 512×512 and 1024×1024 | Not run |
+| Windows x64 NVIDIA RTX 2080, 8 GB | 512×512 and 1024×1024 if memory permits | Not run |
+
+Start with both sizes. If the 8 GB run runs out of memory at 1024×1024,
+regenerate the C++ oracle with final argument `512` and run Dart with
+`LLAMADART_ERNIE_SKIP_1024=1`. This skips 1024×1024 RGB parity and still
+requires an allocation failure at that size and an identical 512×512 render
+on the same engine. The test accepts `LlamaImageOutOfMemoryException` or
+the generic `LlamaInferenceException` with an explicit Vulkan allocation
+failure from that request. See [#3498](https://github.com/leehack/llamadart/issues/3498).
+Record the GPU and VRAM.
+Timeouts, device loss and driver resets fail the run.
+
 ## Qualification limits
 
 Qualification covers only the pinned Turbo Q4_K_M text-to-image recipe
-on macOS arm64 Metal. Base, other quantizations, BF16 and FP8
-transformers, TAESD, CPU, other GPU backends, non-macOS systems and Web
-are unqualified. The Web image runtime refuses this split recipe.
+on macOS arm64 Metal. Linux and Windows x64 Vulkan have qualification
+scenarios awaiting hardware results. Base, other quantizations, BF16 and
+FP8 transformers, TAESD, CPU, other GPU backends and Web are unqualified. The Web image runtime refuses this split recipe.
 Image editing, reference editing, ControlNet, IP-Adapter, hires fix, VAE
 tiling, seamless textures, sampling previews, LoRA and AYS are unavailable.

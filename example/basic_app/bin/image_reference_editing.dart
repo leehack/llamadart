@@ -41,7 +41,7 @@ Future<void> main(List<String> arguments) async {
     )) {
       throw LlamaUnsupportedException(
         'Use the distilled FLUX.2 klein 4B transformer with Qwen3-4B and the '
-        'standard FLUX.2 VAE on macOS arm64 Metal.',
+        'standard FLUX.2 VAE on macOS arm64 Metal or Linux or Windows x64 Vulkan.',
       );
     }
     final result = await engine.generateImage(

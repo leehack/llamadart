@@ -82,6 +82,8 @@ is qualified with one to four references on the distilled 4B model and the
 standard Safetensors VAE with v0.5.0-7 on macOS arm64 Metal. Native RGB
 parity was measured at 512×512 with one and two references. Base 4B has
 the same header layout. Only the distilled variant was measured for editing.
+Linux and Windows x64 Vulkan admit the GPU recipe on v0.5.0-8 or later.
+NVIDIA L4 and RTX 2080 hardware results are pending.
 [Chroma1-HD text-to-image](../maintainers/feature-validation#chroma1-hd-text-to-image)
 is qualified on macOS arm64 Metal with the Q4_K_M transformer, T5-XXL
 Q4_K_M encoder and FLUX.1 VAE. Other Chroma variants and quantizations,
@@ -92,7 +94,8 @@ Q4_K_M encoder and repository VAE. Other PixArt checkpoints, CPU, other
 platforms and Web are unqualified.
 [ERNIE-Image-Turbo text-to-image](../maintainers/feature-validation#ernie-image-turbo-text-to-image)
 is qualified on macOS arm64 Metal with Turbo Q4_K_M, Ministral-3-3B Q4_K_M
-and the FLUX.2 VAE. Base, CPU, other platforms and Web are unqualified.
+and the FLUX.2 VAE. Linux and Windows x64 Vulkan hardware runs are pending.
+Base, CPU and Web are unqualified.
 [Nucleus-Image text-to-image](../maintainers/feature-validation#nucleus-image-text-to-image)
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.

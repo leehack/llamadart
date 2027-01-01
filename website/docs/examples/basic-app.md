@@ -150,8 +150,10 @@ PixArt-α 512 does not work, and the other checkpoints are unqualified. See the
 [PixArt-Σ recipe](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
 
 The [ERNIE-Image-Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
-covers the three listed files on macOS arm64 Metal. Base, CPU and Web remain
-unqualified.
+covers the three listed files on macOS arm64 Metal. Linux and Windows x64
+Vulkan runs are pending. Base, CPU and Web remain unqualified. Use
+`bin/image_reference_editing.dart` for distilled FLUX.2 klein reference
+edits on Metal or Linux and Windows x64 Vulkan (v0.5.0-8 or later).
 
 Q5_1 is qualified for Nucleus-Image. The available Q8_0 GGUF and FP8
 safetensors weights remain unqualified. See the exact pinned revisions and

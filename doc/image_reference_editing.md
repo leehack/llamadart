@@ -11,6 +11,11 @@ dimensions, sides in multiples of 64 and area at most 1024×1024 pixels.
 The first reference sets the output size. Pass four steps and guidance 1
 with the native Euler sampler and FLUX.2 schedule defaults.
 
+Linux and Windows x64 Vulkan admit the same component set on
+stable-diffusion-native v0.5.0-8 or later with Vulkan attention submission
+cuts and device-loss containment. The release floor assumes the runtime
+archive verified by the hook. v0.5.0-7 and v0.5.0-8 share these exports.
+
 The runtime encodes all references with the VAE and assigns increasing
 RoPE indices in steps of 10. No vision encoder is needed. Admission uses
 the existing header reads to verify the 4B diffusion projection, matching
@@ -22,8 +27,8 @@ Base 4B has the same header layout as distilled 4B. The reference-editing
 measurements cover only distilled 4B.
 
 The request throws `LlamaUnsupportedException` for unqualified recipes,
-more than four references, CPU or other GPU backends, placement of the text
-encoder or VAE on CPU, and combinations with image-to-image, ControlNet,
+more than four references, CPU or a backend outside the Metal and desktop
+Vulkan paths below, placement of the text encoder or VAE on CPU, and combinations with image-to-image, ControlNet,
 hires fix, tiling, circular axes, IP-Adapter, sampling previews, custom
 sigmas or LoRA. Size errors throw `LlamaImageGenerationException`.
 
@@ -31,7 +36,7 @@ sigmas or LoRA. Size errors throw `LlamaImageGenerationException`.
 
 Use the SHA-256-pinned distilled model, encoder and standard VAE from
 [the weights table](image_flux2_klein.md#weights). Extract the published
-v0.5.0-7 macOS arm64 bundle with its `include/` and `lib/` directories.
+v0.5.0-8 macOS arm64 bundle with its `include/` and `lib/` directories.
 The scenario builds a standalone C++ oracle with that library and runs it
 before loading the Dart model. Both use synthetic 512×512 RGB references,
 seed 42 and two threads.
@@ -40,9 +45,9 @@ seed 42 and two threads.
 export LLAMADART_FLUX2_KLEIN_LLM="$llm" LLAMADART_FLUX2_KLEIN_VAE="$vae"
 export LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE="$bundle"
 dart run tool/testing/run_local_e2e.dart \
-  --scenario image-flux2-klein-reference-editing --model-path "$klein" --dry-run
+  --scenario image-flux2-klein-reference-editing --backend metal --model-path "$klein" --dry-run
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
-  --scenario image-flux2-klein-reference-editing --model-path "$klein"
+  --scenario image-flux2-klein-reference-editing --backend metal --model-path "$klein"
 ```
 
 ### FLUX.2 qualification on v0.5.0-7
@@ -96,6 +101,40 @@ In the independent review's separate 1024×1024 run on an M4 Max, one
 reference took 36.6 s and four references took 127 s, with 5.6 GB peak
 process RSS. That run measured performance only and had no reference-program
 comparison.
+
+### Linux and Windows x64 Vulkan
+
+Use the v0.5.0-8 Vulkan archive and build
+`image_flux2_klein_reference_native_reference.cpp` with the
+[ERNIE reference build flags](image_ernie.md#linux-and-windows-x64-vulkan).
+From `example/basic_app`, run
+`dart run test/fixtures/image_flux2_klein_reference_inputs.dart "$out"`
+to write the three oracle inputs. Then run the C++ binary with the distilled
+transformer, Qwen3-4B, VAE, `"$out"`, the two prompts from that Dart fixture,
+and `Vulkan0 on on` for NVIDIA. Choose the Vulkan slot for your GPU.
+From the root, set `LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR` to `"$out"`
+and replace the Metal runner argument with `--backend vulkan`.
+
+The gate compares 512×512 one- and two-reference defaults and the
+one-reference flash-attention-off render against the corresponding C++
+output. The RGB MAE must be below 12 overall and below 48 in every 32×32
+tile. An edit must also be closer than half the distance from the
+oracle to the plain generation and unedited inputs. The Metal one-reference
+flash-off control measured 0.006 overall and 0.021 in the worst tile.
+The run checks
+composition and reference order, renders three and four references,
+and checks deterministic repeat, cancellation, reuse, reload and typed
+refusals. Keep default memory placement on both hosts. Auto-fit can stream
+weights through host RAM.
+
+| GPU | Gate | Hardware result |
+| --- | --- | --- |
+| Linux x64 NVIDIA L4, 24 GB | 512×512 with 1–4 references | Not run |
+| Windows x64 NVIDIA RTX 2080, 8 GB | 512×512 with 1–4 references | Not run |
+
+On the L4, run `--scenario image-flux2-klein-reference-1024-timing
+--backend vulkan` for a separate 1024×1024 one-reference timing run. It contributes performance evidence
+only. AMD, Intel and integrated Vulkan GPUs are admitted and untested.
 
 ## FLUX.1 Kontext on the current runtime
 

@@ -537,7 +537,7 @@ for SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD, PixArt-Σ,
 ERNIE-Image-Turbo and Nucleus-Image.
 The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
 qualifies text-to-image on macOS arm64 Metal. The distilled 4B variant also
-has [reference editing evidence](./image-generation-advanced#reference-image-editing).
+supports [reference editing](./image-generation-advanced#reference-image-editing) on Metal and Linux or Windows x64 Vulkan. The Vulkan hardware runs are pending.
 Nucleus-Image supports text-to-image only and needs a matching full VAE.
 [Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
 uses a T5-XXL encoder and the FLUX.1 VAE on macOS arm64 Metal. Start at
@@ -548,7 +548,8 @@ uses a T5-XXL encoder and its own VAE on macOS arm64 Metal. Use 1024×1024,
 20 steps and guidance 4.5, in multiples of 16.
 [ERNIE-Image-Turbo Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
 uses Ministral-3-3B Q4_K_M and the FLUX.2 VAE on macOS arm64 Metal.
-Use 8 steps, guidance 1.0 and dimensions in multiples of 16.
+Use 8 steps, guidance 1.0 and dimensions in multiples of 16. Linux and
+Windows x64 Vulkan hardware runs are pending.
 Qwen Image 2.1 Turbo Q8_0 uses an eight-step custom sigma schedule, a
 4096-wide text encoder and a 64-channel decoder. Use dimensions in multiples
 of 32. The recipe was measured on macOS arm64 Metal and on Linux x64 Vulkan

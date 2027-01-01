@@ -66,6 +66,9 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether the selected runtime supports unsharded Diffusers fp16 filenames.
   bool supportsDiffusersFp16V1();
+
+  /// [StableDiffusionCalls.supportsVulkanAttentionSplitV1] of the runtime.
+  bool supportsVulkanAttentionSplitV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -230,6 +233,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsUpscalerV1: api.supportsUpscalerV1(),
       supportsSdxlDiffusersV1: api.supportsSdxlDiffusersV1(),
       supportsDiffusersFp16V1: api.supportsDiffusersFp16V1(),
+      supportsVulkanAttentionSplitV1: api.supportsVulkanAttentionSplitV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -480,6 +484,10 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsDiffusersFp16V1() =>
       resolveCalls()?.supportsDiffusersFp16V1 ?? false;
+
+  @override
+  bool supportsVulkanAttentionSplitV1() =>
+      resolveCalls()?.supportsVulkanAttentionSplitV1 ?? false;
 
   @override
   bool supportsRequiredLorasV1() {

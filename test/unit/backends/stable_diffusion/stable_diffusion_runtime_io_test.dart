@@ -64,6 +64,17 @@ void main() {
     }
   });
 
+  test('forwards Vulkan attention submission support', () {
+    for (final supported in [false, true]) {
+      final status = probeStableDiffusionRuntime(
+        abi: Abi.linuxX64,
+        api: _FakeApi(vulkanAttentionSplit: supported),
+        readCpuInfo: () => _haswellCpuInfo,
+      );
+      expect(status.supportsVulkanAttentionSplitV1, supported);
+    }
+  });
+
   test('stableDiffusionHostIsLinuxX64 follows the process ABI', () {
     expect(stableDiffusionHostIsLinuxX64(), Abi.current() == Abi.linuxX64);
   });
@@ -258,6 +269,31 @@ void main() {
         BundledStableDiffusionApi(
           resolveCalls: () => null,
         ).supportsDiffusersFp16V1(),
+        isFalse,
+      );
+    });
+
+    test('bundled Vulkan attention probe forwards release admission', () {
+      for (final (tag, missing, expected) in [
+        ('v0.5.0-7', null, false),
+        ('v0.5.0-8', 'sd_dart_gpu_device_lost', false),
+        ('v0.5.0-8', 'sd_dart_graph_split_threshold', false),
+        ('v0.5.0-8', null, true),
+      ]) {
+        final api = BundledStableDiffusionApi(
+          resolveCalls: () => resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          ),
+        );
+        expect(api.supportsVulkanAttentionSplitV1(), expected);
+      }
+      expect(
+        BundledStableDiffusionApi(
+          resolveCalls: () => null,
+        ).supportsVulkanAttentionSplitV1(),
         isFalse,
       );
     });
@@ -967,6 +1003,9 @@ final class _FakeApi implements StableDiffusionNativeApi {
   @override
   bool supportsDiffusersFp16V1() => fp16Diffusers;
 
+  @override
+  bool supportsVulkanAttentionSplitV1() => vulkanAttentionSplit;
+
   _FakeApi({
     this.devices = 'CPU\tHost CPU\n',
     this.error,
@@ -980,6 +1019,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.supportsPreviews = false,
     this.sdxlDiffusers = false,
     this.fp16Diffusers = false,
+    this.vulkanAttentionSplit = false,
   });
 
   final String devices;
@@ -994,6 +1034,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool supportsPreviews;
   final bool sdxlDiffusers;
   final bool fp16Diffusers;
+  final bool vulkanAttentionSplit;
   int calls = 0;
   final List<String> order = [];
 

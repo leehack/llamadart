@@ -1201,7 +1201,7 @@
       "exemption": {
         "id": "bounded-image-reference-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1222",
-        "reason": "The local-only image-flux2-klein-reference-editing scenario covers macOS arm64 Metal direct-C parity, bounds, refusals and lifecycle for distilled 4B. The image-reference-editing scenario checks the historical Kontext refusal. Unit and worker tests cover admission and native transport. See doc/image_reference_editing.md and #1222; a versioned validation-pack profile is not yet defined."
+        "reason": "The local-only image-flux2-klein-reference-editing scenario covers direct-C parity, bounds, refusals and lifecycle for distilled 4B. macOS arm64 Metal passed. Linux x64 NVIDIA L4 and Windows x64 RTX 2080 Vulkan on v0.5.0-8 are pending. Other Vulkan GPUs are admitted and untested. The image-reference-editing scenario checks the historical Kontext refusal. Unit and worker tests cover admission and native transport. See doc/image_reference_editing.md and #1222; a versioned validation-pack profile is not yet defined."
       }
     },
     {

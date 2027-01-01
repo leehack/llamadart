@@ -119,7 +119,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
 
   /// Recipes accepted by the loaded model and runtime for
   /// [ReferenceImageEditingRequest]. Empty before load, after disposal,
-  /// and when no recipe was verified.
+  /// and when no recipe was verified. FLUX.2 klein requires the GPU
+  /// component set and macOS arm64 Metal, Linux x64 Vulkan or Windows x64
+  /// Vulkan. The desktop Vulkan path requires stable-diffusion-native v0.5.0-8
+  /// or later with attention submission cuts and device-loss containment.
   final Set<ImageReferenceEditingRecipe> supportedReferenceEditingRecipes;
 
   /// Whether the model loaded with `ImageGenerationModel.loras` and a
@@ -1081,11 +1084,8 @@ class ImageGenerationEngine
           );
     final operation = _acquireOperation();
     try {
-      final referenceEditingOnMetal =
-          driver.operatingSystem == 'macos' &&
-          _isMetal(backendName) &&
-          !placement.textEncoderOnCpu &&
-          !placement.vaeOnCpu;
+      final referenceComponentsOnGpu =
+          !placement.textEncoderOnCpu && !placement.vaeOnCpu;
       final config = ImageGenerationSessionConfig(
         files: files,
         ipAdapterFiles: loadsIpAdapter
@@ -1139,14 +1139,18 @@ class ImageGenerationEngine
             !assignment.decodesWithTinyAutoencoder &&
             assignment.roles.length == 1 &&
             assignment.roles.containsKey(ImageModelRole.checkpoint),
-        verifiedReferenceEditingRecipe: switch (referenceEditingOnMetal) {
+        verifiedReferenceEditingRecipe: switch (referenceComponentsOnGpu) {
           true
-              when !driver.isMacosX64 &&
+              when assignment.flux2KleinReferenceEditingRecipeVerified &&
                   _isV2RuntimeSource(runtime) &&
-                  assignment.flux2KleinReferenceEditingRecipeVerified =>
+                  _supportsKleinReferenceEditingHost(driver, backendName) &&
+                  (_isMetal(backendName) ||
+                      runtime.supportsVulkanAttentionSplitV1) =>
             ImageReferenceEditingRecipe.flux2Klein,
           true
-              when _isQualifiedKontextRuntime(runtime) &&
+              when driver.operatingSystem == 'macos' &&
+                  _isMetal(backendName) &&
+                  _isQualifiedKontextRuntime(runtime) &&
                   assignment.fluxKontextRecipeVerified =>
             ImageReferenceEditingRecipe.fluxKontext,
           _ => null,
@@ -1550,8 +1554,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         resolved.referenceRecipe == ImageReferenceEditingRecipe.flux2Klein
             ? 'This image-generation backend does not report support for '
-                  'reference images for the FLUX.2 klein 4B macOS arm64 Metal '
-                  'recipe qualified on stable-diffusion-native v0.5.0-7.'
+                  'reference images for the FLUX.2 klein 4B recipe.'
             : 'This image-generation backend does not report support for '
                   'reference images for the FLUX.1 Kontext macOS Metal recipe '
                   'qualified on stable_diffusion v0.3.0-1.',
@@ -2284,6 +2287,19 @@ class ImageGenerationEngine
         backendName == 'CPU' || _isMetal(backendName),
       'linux' when driver.isLinuxX64 => desktopBackend,
       'windows' when driver.isWindowsX64 => desktopBackend,
+      _ => false,
+    };
+  }
+
+  static bool _supportsKleinReferenceEditingHost(
+    ImageGenerationDriver driver,
+    String backendName,
+  ) {
+    final vulkan = backendName.toLowerCase().startsWith('vulkan');
+    return switch (driver.operatingSystem) {
+      'macos' when !driver.isMacosX64 => _isMetal(backendName),
+      'linux' when driver.isLinuxX64 => vulkan,
+      'windows' when driver.isWindowsX64 => vulkan,
       _ => false,
     };
   }
