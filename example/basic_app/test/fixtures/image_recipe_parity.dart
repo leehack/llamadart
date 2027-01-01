@@ -87,9 +87,11 @@ final _vulkanAllocationFailure = RegExp(
 
 String? vulkanRecipeOomEvidence(Object? error, List<String> nativeMessages) {
   if (nativeMessages.any(stableDiffusionDeviceLostInError)) return null;
-  if (error is LlamaImageOutOfMemoryException) return 'SD_STATUS_OUT_OF_MEMORY';
-  if (error.runtimeType != LlamaInferenceException) return null;
-  // The generic inference error also mentions OOM for unrelated failures.
+  if (error is! LlamaImageOutOfMemoryException &&
+      error.runtimeType != LlamaInferenceException) {
+    return null;
+  }
+  // SD_STATUS_OUT_OF_MEMORY can describe a host allocation failure.
   return _vulkanAllocationFailure
       .firstMatch(nativeMessages.join('\n'))
       ?.group(0);

@@ -22,9 +22,16 @@ void main() {
       const oom = 'vk::Device::allocateMemory: ErrorOutOfDeviceMemory';
       const reset = 'vk::Queue::submit: ErrorDeviceLost';
 
+      expect(vulkanRecipeOomEvidence(structured, []), isNull);
       expect(
-        vulkanRecipeOomEvidence(structured, []),
-        'SD_STATUS_OUT_OF_MEMORY',
+        vulkanRecipeOomEvidence(structured, [
+          'Host allocation: std::bad_alloc',
+        ]),
+        isNull,
+      );
+      expect(
+        vulkanRecipeOomEvidence(structured, [oom]),
+        'ErrorOutOfDeviceMemory',
       );
       expect(vulkanRecipeOomEvidence(generic, [oom]), 'ErrorOutOfDeviceMemory');
       expect(

@@ -4690,23 +4690,25 @@ dev_dependencies:
           }
           final ernie = scenario == 'image-ernie';
           final vulkan = {...files, nativeDir: inputs.path};
+          const bundleKey = 'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE';
           final metal = {
             ...files,
             if (ernie)
               'LLAMADART_ERNIE_DEVICE': 'gpu'
             else
-              'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE': inputs.path,
+              bundleKey: inputs.path,
           };
+          const bundleFiles = [
+            'lib/libstable-diffusion.dylib',
+            'include/stable-diffusion.h',
+            'include/sd_dart_wrapper.h',
+          ];
           if (!ernie) {
-            await File(
-              '${inputs.path}/lib/libstable-diffusion.dylib',
-            ).create(recursive: true);
-            await File(
-              '${inputs.path}/include/stable-diffusion.h',
-            ).create(recursive: true);
-            await File(
-              '${inputs.path}/include/sd_dart_wrapper.h',
-            ).create(recursive: true);
+            for (final relativePath in bundleFiles) {
+              await File(
+                '${inputs.path}/$relativePath',
+              ).create(recursive: true);
+            }
           }
 
           Future<LocalE2eResult> run(
@@ -4782,6 +4784,33 @@ dev_dependencies:
           }
 
           if (ernie) {
+            const deviceKey = 'LLAMADART_ERNIE_DEVICE';
+            for (final env in [
+              {...metal}..remove(deviceKey),
+              {...metal, deviceKey: 'cpu'},
+            ]) {
+              final result = await run(env);
+              expect(result.exitCode, 64);
+              expect(result.stderr, contains('$deviceKey=gpu'));
+            }
+
+            for (final key in [
+              'LLAMADART_ERNIE_QWEN_LLM',
+              'LLAMADART_ERNIE_WRONG_VAE',
+              'LLAMADART_ERNIE_WRONG_TAESD',
+            ]) {
+              final probe = await File('${inputs.path}/$key').create();
+              final ready = await run({...metal, key: probe.path});
+              expect(ready.exitCode, 0, reason: ready.stderr);
+              expect(ready.stdout, contains('$key='));
+              expect(ready.stdout, contains(probe.path));
+              for (final path in [' ', '${inputs.path}/missing.gguf']) {
+                final result = await run({...metal, key: path});
+                expect(result.exitCode, 64, reason: key);
+                expect(result.stderr, contains(key));
+              }
+            }
+
             for (final (env, backend) in [
               ({...metal, 'LLAMADART_ERNIE_SKIP_1024': '1'}, 'metal'),
               ({...vulkan, 'LLAMADART_ERNIE_SKIP_1024': 'yes'}, 'vulkan'),
@@ -4790,6 +4819,18 @@ dev_dependencies:
               expect(result.exitCode, 64);
               expect(result.stderr, contains('LLAMADART_ERNIE_SKIP_1024'));
             }
+          } else {
+            for (final relativePath in bundleFiles) {
+              final file = File('${inputs.path}/$relativePath');
+              await file.delete();
+              final result = await run(metal, backend: 'metal');
+              expect(result.exitCode, 64, reason: relativePath);
+              expect(result.stderr, contains('$bundleKey/$relativePath'));
+              await file.create();
+            }
+            final missing = await run({...metal}..remove(bundleKey));
+            expect(missing.exitCode, 64);
+            expect(missing.stderr, contains(bundleKey));
           }
         },
       );
