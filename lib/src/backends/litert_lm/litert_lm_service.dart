@@ -2530,7 +2530,9 @@ class LiteRtLmService {
       // From LiteRT-LM v0.18 a cache directory the runtime cannot write fails
       // engine creation on every backend, with no reason reported.
       final String cacheHint;
-      if (modelParams.liteRtLmCacheDir != null) {
+      if (error.isGpuBufferLimit) {
+        cacheHint = '';
+      } else if (modelParams.liteRtLmCacheDir != null) {
         cacheHint =
             ' Engine creation also fails when the runtime cannot write '
             '${modelParamsTypeName(modelParams)}.'

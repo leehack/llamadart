@@ -155,6 +155,35 @@ void main() {
       );
     },
   );
+
+  test('preserves the ASR GPU buffer-limit reason at startup', () async {
+    final driver = createLiteRtLmSpeechToTextDriverWithRuntime(
+      _gpuBufferLimitSpeechClient,
+    );
+    await expectLater(
+      driver.start(
+        const LiteRtLmAsrRuntimeConfig(
+          modelPath: 'qwen3-asr.litertlm',
+          tokenizerPath: 'tokenizer.json',
+          modelPreset: LiteRtLmAsrModelPreset.qwen3Asr0_6b,
+        ),
+        libraryPath: _missingLibrary,
+      ),
+      throwsA(
+        isA<LlamaSpeechException>().having(
+          (error) => error.details,
+          'details',
+          allOf(
+            contains(
+              'LiteRT-LM ASR engine creation failed with native status 8.',
+            ),
+            contains(_asrGpuBufferLimitDetail),
+            isNot(contains('cache directory')),
+          ),
+        ),
+      ),
+    );
+  });
 }
 
 const _initFailureMessage =
@@ -166,6 +195,33 @@ LiteRtLmRuntimeClientContract _throwingInitSpeechClient(String? _) =>
 
 LiteRtLmRuntimeClientContract _throwingStateSpeechClient(String? _) =>
     throw StateError('real session failure');
+
+LiteRtLmRuntimeClientContract _gpuBufferLimitSpeechClient(String? _) =>
+    _GpuBufferLimitSpeechClient();
+
+const _asrGpuBufferLimitDetail =
+    'Buffer with size - 155582464 bytes can not be created. Max buffer size '
+    'for this GPU - 134217728 bytes. Shape - {bhwdc, {1, 1, 1, 1, 155582464}}, '
+    'data type - uint8.; INT8 weights tensor 2039 with shape [151936, 1, 1, '
+    '1024] is not supported on this WebGPU device.';
+
+class _GpuBufferLimitSpeechClient implements LiteRtLmRuntimeClientContract {
+  @override
+  bool get supportsAsrBridge => true;
+
+  @override
+  LiteRtLmAsrRuntimeSession createAsrSession(LiteRtLmAsrRuntimeConfig config) =>
+      throw LlamaSpeechException(
+        'LiteRT-LM ASR engine creation failed with native status 8.',
+        _asrGpuBufferLimitDetail,
+      );
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 final _startupFailure = isA<LlamaSpeechException>()
     .having(

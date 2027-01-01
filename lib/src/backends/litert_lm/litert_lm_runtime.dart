@@ -39,8 +39,8 @@ export 'litert_lm_native_settlement.dart';
 part 'litert_lm_embedding_native.dart';
 part 'litert_lm_runtime_facade.dart';
 
-const _litertLmReleaseTag = 'v0.21.0-4';
-const _litertLmVersion = '0.21.0-4';
+const _litertLmReleaseTag = 'v0.21.0-5';
+const _litertLmVersion = '0.21.0-5';
 const _litertLmLibDirEnv = 'LLAMADART_LITERT_LM_LIB_DIR';
 const _liteRtLmIosNativeAsset = 'package:llamadart/litert_lm_LiteRtLm';
 const _processLibraryCandidate = '<process>';
@@ -125,7 +125,18 @@ int Function(Pointer<Void> callbackData)? liteRtLmFinishReasonReader(
 /// A [StateError], as before, so callers matching on it keep working.
 class LiteRtLmEngineCreateError extends StateError {
   /// Creates the error with the diagnostic [message].
-  LiteRtLmEngineCreateError(super.message);
+  LiteRtLmEngineCreateError(super.message, {String? nativeError})
+    : isGpuBufferLimit =
+          nativeError != null && _gpuBufferLimit.hasMatch(nativeError);
+
+  static final _gpuBufferLimit = RegExp(
+    r'^LiteRT-LM reported RESOURCE_EXHAUSTED \(8\): '
+    r'Buffer with size - [0-9]+ bytes can not be created\. '
+    r'Max buffer size for this GPU - [0-9]+ bytes\.',
+  );
+
+  /// Whether the runtime reported both byte counts for a GPU buffer limit.
+  final bool isGpuBufferLimit;
 }
 
 /// Throws [LiteRtLmEngineCreateError] when `litert_lm_engine_create` returned
@@ -146,6 +157,7 @@ void liteRtLmCheckEngineCreated(
         modelPath: modelPath,
         nativeError: nativeError,
       ),
+      nativeError: nativeError,
     );
   }
 }

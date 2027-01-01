@@ -215,22 +215,22 @@ void main() {
     requireS24LiteRtBinding(qualified);
   });
   test('the core default runtime binds its own published artifact', () {
-    expect(liteRtLmReleaseTag, 'v0.21.0-4');
+    expect(liteRtLmReleaseTag, 'v0.21.0-5');
     expect(s24LiteRtRuntimeTags, contains(liteRtLmReleaseTag));
     final pinned = binding(liteRtLmReleaseTag);
     expect(
       pinned['runtime_archive_sha256'],
-      '005ffac60f660f6049efeacf9f6873fd440e7b0d22d1cf65b0774704e460d7df',
+      'b6e27ae845178ac81cbbae5072ce93267a3d3dbcd5ff5a128c879d8f1648f608',
     );
     expect(
       (pinned['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
-      'c9fca8b3ed127ce0570b6e0aa2389251432ab1b84f2b2641ddfbdddc86cc1519',
+      '2b1a7ebd6bb27261eaf1c38f4469368b4f9bd14b2332ff90e31c451a9962521f',
     );
     requireS24LiteRtBinding(pinned);
   });
   test('the admitted core default matches the archived owner manifest', () {
     final manifestFile = File(
-      '../../test/fixtures/native/litert_lm_v0_21_0_4_manifest.json',
+      '../../test/fixtures/native/litert_lm_v0_21_0_5_manifest.json',
     );
     final manifest =
         jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
@@ -323,7 +323,7 @@ void main() {
     ('v0.21.0-1', 'v0.20.2'),
     ('v0.21.0-2', 'v0.21.0-1'),
     ('v0.21.0-3', 'v0.21.0-2'),
-    ('v0.21.0-4', 'v0.21.0-3'),
+    ('v0.21.0-5', 'v0.21.0-3'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);
@@ -350,7 +350,7 @@ void main() {
           'v0.21.0-1',
           'v0.21.0-2',
           'v0.21.0-3',
-          'v0.21.0-4',
+          'v0.21.0-5',
         }.contains(tag))
           'libGemmaModelConstraintProvider.so',
       ]) {

@@ -42,7 +42,7 @@ LlamaRuntimeSetupReport _setup({
     (name: 'llama_cpp', tag: 'v1.2.0-3', publication: 'published'),
     (
       name: 'litert_lm',
-      tag: 'v0.21.0-4',
+      tag: 'v0.21.0-5',
       publication: unavailable ? 'unavailable' : 'published',
     ),
     (
@@ -514,7 +514,7 @@ Result: all 3 runtimes loaded.
 
 llama.cpp         OK      v1.2.0-3 expected; backends: cpu, metal
 
-LiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0
+LiteRT-LM         OK      v0.21.0-5 expected; C API 1.2.0
 
 stable-diffusion  OK      v0.5.0-1 expected
 
@@ -547,7 +547,7 @@ Result: 1 of 3 runtimes failed to load.
 
 llama.cpp         OK      v1.2.0-3 expected; backends: cpu, metal
 
-LiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0
+LiteRT-LM         OK      v0.21.0-5 expected; C API 1.2.0
 
 stable-diffusion  FAILED  VULKAN_LOADER_MISSING
     The Vulkan loader (libvulkan.so.1) could not be found.

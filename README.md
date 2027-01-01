@@ -179,7 +179,7 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 | Runtime | Pin |
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.3.0` |
-| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.21.0-4` |
+| Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.21.0-5` |
 | Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.118` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.21.0` |
 
@@ -188,8 +188,8 @@ logprobs with `GenerationParams.topLogprobs`. Check
 `(await engine.capabilities).supportsTokenLogprobs` after loading the model.
 
 The LiteRT-LM pin is published
-[v0.21.0-4](https://github.com/leehack/litert-lm-native/releases/tag/v0.21.0-4)
-(owner `7e4a1168` / upstream `a38b9962`, C API 1.2.0).
+[v0.21.0-5](https://github.com/leehack/litert-lm-native/releases/tag/v0.21.0-5)
+(owner `18c61be7` / upstream `a38b9962`, C API 1.2.0).
 
 Build-hook overrides must always name an explicit tag; `latest` is limited to
 maintainer synchronization and header/binding regeneration. A tag is a stable

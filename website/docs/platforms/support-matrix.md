@@ -519,7 +519,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.3.0` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-4` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-5` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-8`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -537,7 +537,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.3.0` and
-`litert-lm-native` tag `v0.21.0-4` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-5` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.3.0`
 XCFramework.
@@ -545,8 +545,8 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-published native v0.21.0-4 (owner `7e4a1168` / upstream `a38b9962`) with C API 1.2.0.
-The v0.21.0-4 bundles omit the removed Gemma FST provider and export tool-call
+published native v0.21.0-5 (owner `18c61be7` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-5 bundles omit the removed Gemma FST provider and export tool-call
 constraint probe ABI 1. Android arm64 and x64 are built for API 28.
 The v0.21.0-2 rebuild passed the full Qwen3-0.6B CPU chat profile on an
 Android 10 (API 29) arm64 emulator.
