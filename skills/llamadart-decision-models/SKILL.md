@@ -3,7 +3,7 @@ name: llamadart-decision-models
 description: >-
   Use when classifying, routing or rating input with llamadart without
   generating text: loading a Laya-style decision model (ModernBERT GGUF plus a
-  .safetensors head) or an LFM3 d1, vLLM d3, pplx-decider or Nemotron 3.5 Decision GGUF with DecisionEngine, asking
+  .safetensors head) or an LFM3 d1, vLLM d3, pplx-decider, Nemotron 3.5 Decision or Clef-Flash GGUF with DecisionEngine, asking
   typed choice, score or yes/no
   questions with DecisionKey, gating on confidence, scoring option letters
   with engine.scoreNextToken on an instruction model, or fine-tuning and
@@ -62,9 +62,18 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   input. See the [Nemotron guide](https://llamadart.leehack.com/docs/guides/decision-models#load-a-nemotron-35-decision-gguf)
   for loading instructions and licence. See the [decision guide](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
   for the Flash v1.3 conversion requirement.
-- Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they
-  reject generation and next-token scoring with `LlamaUnsupportedException`;
-  embeddings require at least two tokens per input.
+- Load Clef-Flash with `DecisionModel.gguf` on llamadart-native v1.2.0-8 or later.
+  Each request runs all questions in one microbatch, limited by
+  `DecisionModelParams.maxInputTokens` and 1,024 question and option spans.
+  State and instructions must be non-null. Choice takes 1–255 options and
+  score takes 2–10 levels. Validation used macOS arm64 Metal. Clef-2 and
+  Clef-Omni are unqualified and throw `LlamaUnsupportedException`.
+  Clef architectures refuse generation and next-token scoring in
+  `LlamaEngine`. Embeddings require `maxParallelGenerations: 1` and at least two
+  tokens per input. Clef-Flash accepts transcript tags such as `<think>`,
+  `<tool_call>` and `<tool_response>` as input. Control spellings stay literal.
+  If Clef reports a reserved token, remove the named spelling or rephrase
+  the unsupported text.
 - Load with `DecisionEngine.load(DecisionModel(encoder: ..., head: ...),
   params: DecisionModelParams(...), download: ModelLoadOptions(...),
   onProgress: ...)`. Every file is a `ModelSource` (path, URL or `hf://`),
@@ -116,7 +125,7 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   `DecisionQuestion.fromJson` when questions are data (Laya's wire format) and
   results leave through `toJson()`; read them with `result.choices`,
   `result.scores` and `result.nouls`.
-- For LFM3 d1, vLLM d3, pplx-decider and Nemotron, passing a question's
+- For LFM3 d1, vLLM d3, pplx-decider, Nemotron and Clef, passing a question's
   `toJson()` output back
   to `DecisionQuestion.fromJson()` can change the prompt and score. `toJson()`
   writes JSON instructions as text, including the string `"null"` for an

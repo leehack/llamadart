@@ -1356,6 +1356,20 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'single-GGUF logits change.',
   ),
   TestMatrixRow(
+    id: 'clef-decision-smoke',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Tiny Clef and Clef-Flash Q4_K_M GGUFs on macOS arm64 Metal: exact '
+        'joint prompt usage, all option probabilities within 1e-5 of pinned '
+        'llama-server, and invalid-request rejection',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'clef-decision-smoke --model-path <clef.gguf> --backend metal',
+    useWhen:
+        'Clef prompts, joint decision context creation or pool-span scoring changes.',
+  ),
+  TestMatrixRow(
     id: 'letter-code-decision-smoke',
     tier: 'targeted',
     mode: 'local-only',

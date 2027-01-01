@@ -119,6 +119,9 @@ final class RecordingExitTeardown {
   >
   contextConfigs = [];
 
+  /// The embedding and pooling mode used to create each context.
+  final contextOutput = <(bool, int)>[];
+
   /// Token count of the batch of each `llama_dart_decode` so far.
   final List<int> decodedTokens = <int>[];
 
@@ -237,6 +240,7 @@ final class RecordingExitTeardown {
       return model;
     },
     initFromModel: (model, params) {
+      contextOutput.add((params.embeddings, params.pooling_typeAsInt));
       contextOffload.add((
         offloadKqv: params.offload_kqv,
         opOffload: params.op_offload,

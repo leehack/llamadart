@@ -23,6 +23,7 @@ import 'decision_model_params.dart';
 import 'decision_question.dart';
 import 'decision_result.dart';
 import 'decision_sequence.dart';
+import 'joint_span_decision.dart';
 import 'letter_code_decision.dart';
 import 'lfm3_d1_answer.dart';
 import 'lfm3_d1_prompt.dart';
@@ -79,7 +80,8 @@ class DecisionModelInfo {
   /// Hidden size of the model.
   final int hiddenSize;
 
-  /// Maximum tokens per question sequence. For Laya this is `max_len`.
+  /// Maximum tokens per question sequence, or per request for Clef-Flash.
+  /// For Laya this is `max_len`.
   final int maxTokens;
 
   /// Laya's `head_max_len` budget for the question text and options.
@@ -93,11 +95,12 @@ class DecisionModelInfo {
   final String family;
 }
 
-/// Answers typed questions about a state with one model pass per question.
+/// Answers typed questions about a state without generating text.
 ///
 /// Supports Laya's encoder and decision head and text questions on
-/// `lfm3-d1`, `vllm-d3` and `pplx-decider` via [DecisionModel.gguf] on
-/// native llama.cpp.
+/// `lfm3-d1`, `vllm-d3`, `pplx-decider`, `nvidia-nemotron-decision` and
+/// Clef-Flash (`clef`) via [DecisionModel.gguf] on native llama.cpp.
+/// Clef-Flash answers all questions in one pass per request.
 ///
 /// [load] creates the [LlamaEngine], loads the whole model and owns it:
 /// [dispose] frees everything. [attach] loads a head on an engine that
@@ -109,7 +112,7 @@ class DecisionModelInfo {
 /// (<https://huggingface.co/convaiinnovations/laya>):
 ///
 /// - *System One* ([systemOne]): answer typed questions about an input in one
-///   fast encoder pass per question, without generating text.
+///   model pass per question, or per request on Clef-Flash.
 /// - *state*: the text or JSON being judged ([DecisionRequest.state]).
 /// - *instructions*: the question text ([DecisionQuestion.instructions]).
 /// - *criteria*: a question's options: labels with descriptions, ordered
@@ -309,12 +312,28 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
       operation: _loadingOperation,
       assetType: 'decision model',
       companions: [?model.head, ?model.config],
+      ggufDecision: !hasHead,
     );
     try {
       final modelEpoch = modelUnloadEpoch(engine);
       if (!hasHead) {
         final family = DecisionFamily.fromMetadata(await engine.getMetadata());
         final logitsInfo = await engine.decisionLogitsInfoBackend();
+        final clef = family.type == DecisionFamily.clef;
+        if (clef && !logitsInfo.supportsPoolSpans) {
+          throw LlamaUnsupportedException(
+            'Clef decision GGUFs require guarded pool-span exports '
+            '(llamadart-native v1.2.0-8 or later).',
+          );
+        }
+        if (clef &&
+            (logitsInfo.maxSpans <= 0 || logitsInfo.maxPromptTokens < 2)) {
+          throw LlamaUnsupportedException(
+            'Clef scoring needs a context with embeddings enabled, NONE '
+            'pooling and room for at least 2 tokens in one microbatch. '
+            'Load with DecisionModel.gguf and raise DecisionModelParams.maxInputTokens.',
+          );
+        }
         if (!logitsInfo.isSupported) {
           throw LlamaUnsupportedException(
             logitsInfo.unsupportedReason ??
@@ -334,16 +353,20 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
         }
         if (!engine.supportsLiteralTokenization) {
           throw LlamaUnsupportedException(
-            'Single-GGUF decisions need literal tokenization for label forms.',
+            clef
+                ? 'Clef decisions need literal tokenization for input text.'
+                : 'Single-GGUF decisions need literal tokenization for label forms.',
           );
         }
         _throwIfCancelled(download);
-        final runner = await _GgufDecisionRunner.create(
-          engine,
-          family,
-          logitsInfo,
-          () => _throwIfCancelled(download),
-        );
+        final runner = clef
+            ? _ClefDecisionRunner(engine, family, logitsInfo)
+            : await _GgufDecisionRunner.create(
+                engine,
+                family,
+                logitsInfo,
+                () => _throwIfCancelled(download),
+              );
         _throwIfCancelled(download);
         return DecisionEngine._(engine, runner, modelEpoch, ownsEngine: true);
       }
@@ -613,8 +636,9 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
 
   /// Answers the questions of several states in order.
   ///
-  /// A head model runs all sequences in one backend call. A single-GGUF model
-  /// evaluates one question per call. The call answers [requests] as
+  /// A head model runs all sequences in one backend call. Clef-Flash runs
+  /// each request in one pass. Other single-GGUF models evaluate one
+  /// question per call. The call answers [requests] as
   /// they are when it starts; later changes to the list do not affect it. An
   /// empty [requests] gives an empty list. Throws like [systemOne].
   Future<List<DecisionResult>> systemOneBatch(List<DecisionRequest> requests) {
@@ -1096,4 +1120,97 @@ final class _GgufDecisionRunner implements _DecisionRunner {
     }
     return results;
   }
+}
+
+final class _ClefDecisionRunner implements _DecisionRunner {
+  _ClefDecisionRunner(
+    this._engine,
+    this._family,
+    BackendDecisionLogitsInfo backend,
+  ) : info = DecisionModelInfo(
+        hiddenSize: backend.hiddenSize,
+        maxTokens: backend.maxPromptTokens,
+        headMaxTokens: backend.maxPromptTokens,
+        deviceName: backend.deviceName,
+        family: _family.type,
+      ),
+      _builder = JointSpanDecisionPromptBuilder(
+        _family,
+        maxInputTokens: backend.maxPromptTokens,
+        maxSpans: backend.maxSpans,
+        controlOrUnknownTokenTexts: backend.controlOrUnknownTokenTexts,
+      );
+
+  final LlamaEngine _engine;
+  final DecisionFamily _family;
+  final JointSpanDecisionPromptBuilder _builder;
+
+  @override
+  final DecisionModelInfo info;
+
+  @override
+  Future<List<DecisionResult>> run(
+    List<DecisionRequest> requests, {
+    void Function()? checkpoint,
+  }) async {
+    final results = <DecisionResult>[];
+    for (final request in requests) {
+      checkpoint?.call();
+      final prompt = await _builder.build(request.state, request.questions, (
+        text, {
+        required parseSpecial,
+      }) {
+        checkpoint?.call();
+        return _engine.tokenize(
+          text,
+          addSpecial: false,
+          parseSpecial: parseSpecial,
+        );
+      });
+      checkpoint?.call();
+      final scores = await _engine.runDecisionPoolSpanScoresBackend(
+        prompt.tokens,
+        prompt.tokenSpans,
+        prompt.spanTypes,
+      );
+      final expected = prompt.optionKeys.values.fold(
+        0,
+        (n, keys) => n + keys.length,
+      );
+      if (scores.length != expected || scores.any((score) => !score.isFinite)) {
+        throw LlamaInferenceException(
+          'Clef returned invalid joint decision scores.',
+        );
+      }
+      final answers = <String, DecisionAnswer>{};
+      var start = 0;
+      for (final MapEntry(key: id, value: question)
+          in request.questions.entries) {
+        final keys = prompt.optionKeys[id]!;
+        final end = start + keys.length;
+        answers[id] = decodeJointSpanAnswer(
+          _family,
+          question,
+          keys,
+          Float32List.sublistView(scores, start, end),
+        );
+        start = end;
+      }
+      results.add(
+        DecisionResult(
+          model: _family.name,
+          answers: answers,
+          questions: request.questions,
+          usage: DecisionUsage(
+            inputTokens: prompt.tokens.length,
+            outputTokens: 0,
+          ),
+        ),
+      );
+    }
+    return results;
+  }
+
+  @override
+  Future<void> dispose() async {}
 }

@@ -14,7 +14,7 @@ sealed class DecisionAnswer {
   ///
   /// For choice and score, Laya and `vllm-d3` use one minus normalized
   /// entropy, and LFM3 d1 uses the largest option probability.
-  /// `pplx-decider` and Nemotron choice use the top probability above uniform chance.
+  /// `pplx-decider`, Nemotron and Clef choice use the top probability above uniform chance.
   /// Their score confidence compares the probability-weighted distance to the
   /// modal level with the distance for a uniform distribution. All families
   /// use `max(noul, 1 - noul)` for yes/no in Dart.
@@ -77,7 +77,7 @@ final class ScoreAnswer extends DecisionAnswer {
        probabilities = Map.unmodifiable(probabilities),
        super._();
 
-  /// Laya, `vllm-d3`, `pplx-decider` and Nemotron report the probability-weighted mean
+  /// Laya, `vllm-d3`, `pplx-decider`, Nemotron and Clef report the probability-weighted mean
   /// level. LFM3 d1 reports the median level, the first whose cumulative
   /// probability reaches one half.
   final double score;

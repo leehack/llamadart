@@ -5600,6 +5600,10 @@ class LlamaCppService {
         : _createContext(modelHandle, params, reranking: reranking);
   }
 
+  /// Creates the owning single-GGUF decision engine's serial context.
+  int createGgufDecisionContext(int modelHandle, ModelParams params) =>
+      _createContext(modelHandle, params, ggufDecision: true);
+
   /// Provisions the internal parallel scheduler on an inference context.
   int createParallelContext(int modelHandle, ModelParams params, int slots) {
     if (slots < 2) {
@@ -5617,6 +5621,7 @@ class LlamaCppService {
     ModelParams params, {
     bool reranking = false,
     int parallelGenerationSlots = 1,
+    bool ggufDecision = false,
   }) {
     final model = _models[modelHandle];
     if (reranking && params.poolingType != null) {
@@ -5677,6 +5682,36 @@ class LlamaCppService {
         params.microBatchSize > androidVulkanPromptMicroBatchSize) {
       throw LlamaUnsupportedException(
         'microBatchSize=${params.microBatchSize} is unavailable. $_qwen35VulkanRestriction',
+      );
+    }
+    String? architecture;
+    try {
+      architecture = _modelArchitecture(modelHandle);
+    } on Object {
+      architecture = _getModelMetadataValue(
+        modelHandle,
+        'general.architecture',
+      );
+      _modelArchitectures[modelHandle] = architecture;
+    }
+    final clef = isClefArchitecture(architecture);
+    if (ggufDecision && clef && architecture != 'clef') {
+      throw LlamaUnsupportedException(
+        'GGUF architecture "$architecture" is not qualified for DecisionEngine yet. '
+        'Use Clef-Flash (general.architecture=clef).',
+      );
+    }
+    final clefDecision =
+        ggufDecision &&
+        architecture == 'clef' &&
+        _getModelMetadataValue(modelHandle, 'clef.decision.type') ==
+            DecisionFamily.clef;
+    if (clefDecision && !_calls.supportsDecisionPoolSpans) {
+      throw LlamaUnsupportedException(clefPoolSpanRuntimeRequirement);
+    }
+    if (clef && (reranking || parallelGenerationSlots > 1)) {
+      throw LlamaUnsupportedException(
+        'Clef models do not support reranking or parallel generation contexts.',
       );
     }
     if (params.speculativeRollbackTokenMax > 0) {
@@ -5768,6 +5803,22 @@ class LlamaCppService {
       ctxParams.kv_unified = false;
     }
 
+    if (clef) {
+      final batchLimit = math.min(ctxParams.n_batch, ctxParams.n_ubatch);
+      if (batchLimit < DecisionOnlyModelRequirements.minimumInputTokens) {
+        throw LlamaUnsupportedException(
+          'A Clef context requires at least 2 tokens per batch and microbatch. '
+          'Raise ${clefDecision ? 'DecisionModelParams.maxInputTokens' : 'ModelParams.batchSize and ModelParams.microBatchSize'}.',
+        );
+      }
+      // The native head requires embeddings mode and cannot decode one token.
+      // Setting the mode during creation keeps live contexts out of the setter.
+      ctxParams.embeddings = true;
+      if (clefDecision) {
+        ctxParams.pooling_type = llama_pooling_type.LLAMA_POOLING_TYPE_NONE;
+        ctxParams.n_seq_max = 1;
+      }
+    }
     if (reranking) {
       ctxParams.pooling_type = llama_pooling_type.LLAMA_POOLING_TYPE_RANK;
       ctxParams.embeddings = true;
@@ -5791,6 +5842,28 @@ class LlamaCppService {
     }
 
     final sequenceCapacity = _calls.contextSequenceCapacity(ctxPtr);
+    final clefCapacity = clef
+        ? math.min(
+            sequenceCapacity,
+            math.min(llama_n_batch(ctxPtr), llama_n_ubatch(ctxPtr)),
+          )
+        : 0;
+    var clefMaxSpans = 0;
+    if (clefDecision) {
+      try {
+        final properties = _calls.decisionContextProperties(ctxPtr);
+        if (properties.hasMemory) {
+          throw LlamaUnsupportedException(
+            'Clef-Flash requires a memoryless context.',
+          );
+        }
+        clefMaxSpans = _calls.decisionMaxSpans(ctxPtr);
+      } catch (_) {
+        IsolateShutdownReleases.current.release(ctxPtr);
+        _calls.freeContext(ctxPtr);
+        rethrow;
+      }
+    }
     if (parallelGenerationSlots > 1 &&
         (llama_n_seq_max(ctxPtr) < parallelGenerationSlots ||
             sequenceCapacity >= llama_n_ctx(ctxPtr) ||
@@ -5809,6 +5882,10 @@ class LlamaCppService {
       model,
       _calls,
       sequenceCapacity: sequenceCapacity,
+      clef: clef,
+      clefDecision: clefDecision,
+      clefCapacity: clefCapacity,
+      clefMaxSpans: clefMaxSpans,
       parallelGenerationSlots: parallelGenerationSlots,
       qwen35VulkanRestricted: qwen35VulkanRestricted,
       promptMicroBatchLimit:
@@ -7583,6 +7660,9 @@ class LlamaCppService {
           );
         }
         if (draftModel != null) {
+          inspectDecisionOnlyModel(
+            (key) => _readModelMetadataValue(draftModel.pointer, key),
+          )?.rejectAutoregressiveDecoding('Speculative draft generation');
           _validateDraftBlockFitsMicroBatch(
             speculativeConfig,
             _resolveDraftMicroBatch(
@@ -8087,6 +8167,7 @@ class LlamaCppService {
       throw LlamaUnsupportedException(_encoderDecoderEmbeddingsUnsupported);
     }
     final useEncoderPath = hasEncoder && !hasDecoder;
+    _requireEmbeddingContext(ctx);
     final poolingType = llama_pooling_type$1(ctx.pointer);
     _checkEmbeddingPoolingType(poolingType);
 
@@ -8098,14 +8179,18 @@ class LlamaCppService {
       nSeqCtx,
       _decisionOnlyModelRequirements(modelHandle),
     );
-    final passTokenLimit = _embeddingPassTokenLimit(
-      modelHandle,
-      ctx.pointer,
-      useEncoderPath,
-      poolingType,
-    );
+    final passTokenLimit = ctx.clef
+        ? ctx.clefCapacity
+        : _embeddingPassTokenLimit(
+            modelHandle,
+            ctx.pointer,
+            useEncoderPath,
+            poolingType,
+          );
     _checkEmbeddingPassTokenLimit(tokens.length, passTokenLimit);
-    final configuredBatchSize = contextParams.n_batch > 0
+    final configuredBatchSize = ctx.clef
+        ? tokens.length
+        : contextParams.n_batch > 0
         ? contextParams.n_batch
         : tokens.length;
     final batchCapacity = math.max(
@@ -8124,7 +8209,7 @@ class LlamaCppService {
       _calls.synchronize(ctx.pointer);
       if (resetPerformance) _resetRequestPerformance(contextHandle, ctx);
       _clearContextMemory(ctx, strict: false);
-      llama_set_embeddings(ctx.pointer, true);
+      if (!ctx.clef) llama_set_embeddings(ctx.pointer, true);
 
       var decodedTokens = 0;
       while (decodedTokens < tokens.length) {
@@ -8183,7 +8268,7 @@ class LlamaCppService {
       return _normalizeEmbeddingVector(vector);
     } finally {
       ownedBatch.free();
-      llama_set_embeddings(ctx.pointer, false);
+      if (!ctx.clef) llama_set_embeddings(ctx.pointer, false);
     }
   }
 
@@ -8228,6 +8313,7 @@ class LlamaCppService {
       throw LlamaUnsupportedException(_encoderDecoderEmbeddingsUnsupported);
     }
     final useEncoderPath = hasEncoder && !hasDecoder;
+    _requireEmbeddingContext(ctx);
 
     final poolingType = llama_pooling_type$1(ctx.pointer);
     _checkEmbeddingPoolingType(poolingType);
@@ -8237,12 +8323,14 @@ class LlamaCppService {
     final configuredBatchSize = contextParams.n_batch > 0
         ? contextParams.n_batch
         : llama_n_ctx(ctx.pointer);
-    final passTokenLimit = _embeddingPassTokenLimit(
-      modelHandle,
-      ctx.pointer,
-      useEncoderPath,
-      poolingType,
-    );
+    final passTokenLimit = ctx.clef
+        ? ctx.clefCapacity
+        : _embeddingPassTokenLimit(
+            modelHandle,
+            ctx.pointer,
+            useEncoderPath,
+            poolingType,
+          );
     final batchCapacity = math.max(
       1,
       passTokenLimit == null
@@ -8261,7 +8349,8 @@ class LlamaCppService {
 
     _resetRequestPerformance(contextHandle, ctx);
 
-    if (poolingType == llama_pooling_type.LLAMA_POOLING_TYPE_NONE ||
+    if (ctx.clef ||
+        poolingType == llama_pooling_type.LLAMA_POOLING_TYPE_NONE ||
         maxParallelSequences <= 1) {
       final fallbackVectors = <List<double>>[];
       for (final text in texts) {
@@ -8469,6 +8558,14 @@ class LlamaCppService {
     }
   }
 
+  void _requireEmbeddingContext(_LlamaContextWrapper context) {
+    if (context.clefDecision) {
+      throw LlamaUnsupportedException(
+        'Clef decision contexts are reserved for DecisionEngine scoring.',
+      );
+    }
+  }
+
   int? _embeddingPassTokenLimit(
     int modelHandle,
     Pointer<llama_context> contextPointer,
@@ -8529,7 +8626,9 @@ class LlamaCppService {
     final model = _models[modelHandle]!;
     if (!model._decisionProbeAttempted) {
       model._decisionRequirements = inspectDecisionOnlyModel(
-        (key) => _getModelMetadataValue(modelHandle, key),
+        (key) => key == 'general.architecture'
+            ? _modelArchitecture(modelHandle)
+            : _getModelMetadataValue(modelHandle, key),
       );
       model._decisionProbeAttempted = true;
     }
@@ -13133,6 +13232,23 @@ class LlamaCppService {
   /// Reports whether the live context can evaluate one decision prompt.
   BackendDecisionLogitsInfo decisionLogitsInfo(int contextHandle) {
     final (modelHandle, model, context) = _decisionLogitsHandles(contextHandle);
+    final backend = (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0
+        ? _modelBackendNames[modelHandle] ?? _activeBackendName
+        : _backendDisplayName('cpu');
+    if (context.clefDecision) {
+      _ensureContextUsable(contextHandle, context);
+      final info = _calls.clefDecisionModelInfo(model.pointer);
+      return BackendDecisionLogitsInfo(
+        isSupported: true,
+        supportsPoolSpans: _calls.supportsDecisionPoolSpans,
+        maxSpans: context.clefMaxSpans,
+        maxPromptTokens: context.clefCapacity,
+        hiddenSize: info.hiddenSize,
+        deviceName: backend,
+        vocabSize: model.vocabSize,
+        controlOrUnknownTokenTexts: info.spellings,
+      );
+    }
     final reason = _calls.decisionContextUnsupportedReason(context.pointer);
     if (reason != null) {
       return BackendDecisionLogitsInfo(
@@ -13150,9 +13266,6 @@ class LlamaCppService {
     final (:hasMemory, :isCausal) = _calls.decisionContextProperties(
       context.pointer,
     );
-    final backend = (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0
-        ? _modelBackendNames[modelHandle] ?? _activeBackendName
-        : _backendDisplayName('cpu');
     return BackendDecisionLogitsInfo(
       isSupported: true,
       maxPromptTokens: _calls.decisionContextCapacity(context.pointer),
@@ -13177,12 +13290,37 @@ class LlamaCppService {
     Int32List promptTokens,
     Int32List labelTokens,
   ) {
-    final (_, model, context) = _decisionLogitsHandles(contextHandle);
+    final (modelHandle, model, context) = _decisionLogitsHandles(contextHandle);
+    _decisionOnlyModelRequirements(
+      modelHandle,
+    )?.rejectAutoregressiveDecoding('Decision logits');
     return _calls.decisionBatchLogits(
       context.pointer,
       promptTokens,
       labelTokens,
       vocabSize: model.vocabSize,
+    );
+  }
+
+  /// Scores one complete joint Clef sequence.
+  Float32List decisionPoolSpanScores(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List tokenSpans,
+    Int32List spanTypes,
+  ) {
+    final (_, model, context) = _decisionLogitsHandles(contextHandle);
+    return _calls.decisionBatchPoolSpans(
+      context.pointer,
+      promptTokens,
+      tokenSpans,
+      spanTypes,
+      embeddingsEnabled:
+          context.clefDecision &&
+          (_contextParams[contextHandle]?.embeddings ?? false),
+      vocabSize: model.vocabSize,
+      capacity: context.clefCapacity,
+      maxSpans: context.clefMaxSpans,
     );
   }
 
@@ -14218,6 +14356,11 @@ class LlamaCppService {
   }) async {
     final context = _contexts[contextHandle];
     context?.requireSerial('Text-to-speech');
+    if (context?.clef == true) {
+      throw LlamaUnsupportedException(
+        'Clef models do not support text-to-speech.',
+      );
+    }
     _ensureContextNotReservedByAsr(contextHandle);
     if (_activeTtsContextHandle != null) {
       throw LlamaStateException('Text-to-speech synthesis is already active.');
@@ -15091,6 +15234,10 @@ class _LlamaContextWrapper {
   /// context's own micro-batch.
   final int? promptMicroBatchLimit;
   final bool qwen35VulkanRestricted;
+  final bool clef;
+  final bool clefDecision;
+  final int clefCapacity;
+  final int clefMaxSpans;
 
   _LlamaContextWrapper(
     this.pointer,
@@ -15099,6 +15246,10 @@ class _LlamaContextWrapper {
     required this.sequenceCapacity,
     this.promptMicroBatchLimit,
     this.qwen35VulkanRestricted = false,
+    this.clef = false,
+    this.clefDecision = false,
+    this.clefCapacity = 0,
+    this.clefMaxSpans = 0,
     int parallelGenerationSlots = 1,
   }) : _sequences = List.generate(
          parallelGenerationSlots,

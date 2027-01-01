@@ -745,6 +745,11 @@ dart run tool/testing/run_local_e2e.dart --scenario letter-code-decision-smoke \
 dart run tool/testing/run_local_e2e.dart --scenario nemotron-decision-smoke \
   --model-path /path/to/nemotron.gguf --backend metal
 
+# Match the pinned tiny Clef or Clef-Flash Q4_K_M GGUF on macOS arm64 Metal.
+# Checks model SHA-256, joint token usage, option probabilities and invalid requests.
+dart run tool/testing/run_local_e2e.dart --scenario clef-decision-smoke \
+  --model-path /path/to/clef.gguf --backend metal
+
 dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-mock-smoke
 
 dart run tool/testing/native_inference_benchmark.dart \

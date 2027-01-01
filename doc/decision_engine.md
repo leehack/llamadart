@@ -1,6 +1,6 @@
 # Decision Engine Design
 
-`DecisionEngine` runs LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 text decision GGUFs
+`DecisionEngine` runs LFM3 d1, vLLM d3, pplx-decider, Nemotron 3.5 and Clef-Flash text decision GGUFs
 and Laya-style decision models: a bidirectional encoder
 (ModernBERT GGUF, run by llama.cpp) plus a small decision head (safetensors),
 answering typed questions about a state in one non-autoregressive pass. The
@@ -92,6 +92,23 @@ in a non-causal context, with KV memory cleared before the pass. Choice and
 score use the TypeSafe confidence formulas, and score returns the expected
 level. The `nemotron-decision-smoke` scenario checks token usage and answers
 against the pinned upstream Metal server.
+
+## Clef-Flash
+
+The `clef` runner sends all questions in one sequence and one microbatch.
+It sorts JSON keys and choice options by code point, escapes user Clef
+markers, and tokenizes each template piece separately. Pieces containing
+input use literal tokenization. User-defined tokens such as transcript
+tags can still be recognized by the vocabulary. An emitted control or
+unknown ID is refused with its spelling.
+Question and option spans follow the template order. Only option scores
+are copied back, after a successful guarded decode. Each score must be
+finite. The context starts with embeddings enabled and NONE pooling.
+Older runtimes report the required llamadart-native v1.2.0-8 floor.
+
+`clef-decision-smoke` compares exact prompt usage and calibrated answers
+against pinned llama-server on macOS arm64 Metal. It checks the tiny
+fixture and Clef-Flash Q4_K_M by their SHA-256.
 
 ## Model assets
 

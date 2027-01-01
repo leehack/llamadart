@@ -135,3 +135,21 @@ and [letter_code_decision.NOTICE](letter_code_decision.NOTICE).
 | `vllm_d3_systemone.jinja` | [ggml-org/vllm-d3-edge-GGUF at `e59a4bd7`](https://huggingface.co/ggml-org/vllm-d3-edge-GGUF/tree/e59a4bd76e00c243e08f01182f55fd1893142d95) | 1140 | `2645b3dbffb2075c0270fd9416e3d6e75a4eb31f292e4ee33dd1a080ecee856e` |
 | `pplx_decider_v1_systemone.jinja` | [ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF at `cf35f15e`](https://huggingface.co/ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF/tree/cf35f15e75d05862129ed5320cb0c6fc1d61ca27) | 1096 | `a1832184638193381c6b6e3b9ad4fec861b2dc8a02430930e55e46b3f9031b04` |
 | `pplx_decider_v13_systemone.jinja` | [fxoz/pplx-decider-flash-v1.3-GGUF at `6ff75cda`](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/tree/6ff75cda62a1cbbceda5d0a24b81dab874a28b85) | 1767 | `d16ff08704d4dc2bec2d93913857e4f90e5b265cb185de07db5d382cb9f597d2` |
+
+## Clef joint decision GGUF reference
+
+`joint_span_decision_llama_cpp_7b923e60_reference.json` captures the full
+`/v1/systemone` responses from unmodified llama.cpp
+`7b923e60af99239b876f33c192b736623ab573cf` built with Metal. Run
+`joint_span_decision_ref_dump.py --metal-server <llama-server> --tiny <tiny.gguf> --flash <flash.gguf> --output <fixture.json>`
+to regenerate. The script checks both model digests before running.
+
+| Model | Source | Bytes |
+| --- | --- | ---: |
+| Tiny | `ggml-org-dev/tiny-clef-for-testing-GGUF@38bc353b306368e150959a0a2e6da8b027c93a21`, `tiny-clef-for-testing-Q4_0.gguf` | 733,088 |
+| Clef-Flash | `ggml-org/Clef-Flash-GGUF@c3d925454595`, `Clef-Flash-Q4_K_M.gguf` | 6,732,781,824 |
+
+Both sources are Apache-2.0. `clef_systemone.jinja` contains the tiny
+fixture's exact 1,309-byte `tokenizer.chat_template.systemone` metadata.
+The Dart tests separately check that nested JSON keys cannot inject
+markers and that input control-token spellings stay literal.

@@ -184,6 +184,11 @@ void main() {
       } else if (missing.startsWith('llama_dart_model_decision_label')) {
         expect(withoutSymbol, isNotNull);
         expect(withoutSymbol!.decisionLabels, isNull);
+      } else if (missing.startsWith('llama_dart_batch_ext_set_pool_span') ||
+          missing == 'llama_dart_context_n_spans_max' ||
+          missing == 'llama_dart_get_pool_span_score') {
+        expect(withoutSymbol, isNotNull);
+        expect(withoutSymbol!.poolSpans, isNull);
       } else {
         expect(withoutSymbol, isNull, reason: missing);
       }
@@ -204,6 +209,10 @@ void main() {
         'llama_dart_process',
         'llama_dart_model_decision_label_count',
         'llama_dart_model_decision_label',
+        'llama_dart_batch_ext_set_pool_span',
+        'llama_dart_batch_ext_set_pool_span_type',
+        'llama_dart_context_n_spans_max',
+        'llama_dart_get_pool_span_score',
       },
       'llama.dll': {
         'llama_batch_ext_add_token',
@@ -268,7 +277,10 @@ void main() {
       );
       for (final missing in resolved.map((entry) => entry.split(':')[1])) {
         if (missing == 'llama_batch_ext_set_output_logits' ||
-            missing.startsWith('llama_dart_model_decision_label')) {
+            missing.startsWith('llama_dart_model_decision_label') ||
+            missing.startsWith('llama_dart_batch_ext_set_pool_span') ||
+            missing == 'llama_dart_context_n_spans_max' ||
+            missing == 'llama_dart_get_pool_span_score') {
           continue;
         }
         expect(

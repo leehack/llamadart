@@ -107,8 +107,16 @@ class ContextCreateRequest extends WorkerRequest {
   /// Parameters for the context.
   final ModelParams params;
 
+  /// Whether the context is owned by a single-GGUF decision engine.
+  final bool ggufDecision;
+
   /// Creates a new [ContextCreateRequest].
-  ContextCreateRequest(this.modelHandle, this.params, super.sendPort);
+  ContextCreateRequest(
+    this.modelHandle,
+    this.params,
+    super.sendPort, {
+    this.ggufDecision = false,
+  });
 }
 
 /// Request to free an inference context.
@@ -1014,7 +1022,31 @@ class DecisionLogitsInfoRequest extends WorkerRequest {
   DecisionLogitsInfoRequest(this.contextHandle, super.sendPort);
 }
 
-/// Evaluates one single-GGUF decision prompt.
+/// Evaluates the option spans of one joint Clef prompt.
+class DecisionPoolSpanScoresRequest extends WorkerRequest {
+  /// The single-GGUF decision context.
+  final int contextHandle;
+
+  /// Tokens in the joint sequence.
+  final Int32List promptTokens;
+
+  /// One span ID per token.
+  final Int32List tokenSpans;
+
+  /// One role per positive span ID, in order.
+  final Int32List spanTypes;
+
+  /// Creates a decision request.
+  DecisionPoolSpanScoresRequest(
+    this.contextHandle,
+    this.promptTokens,
+    this.tokenSpans,
+    this.spanTypes,
+    super.sendPort,
+  );
+}
+
+/// Evaluates one prompt and returns the requested last-position logits.
 class DecisionLogitsRequest extends WorkerRequest {
   /// The live llama.cpp context.
   final int contextHandle;
@@ -1799,4 +1831,13 @@ class RerankingContextCreateRequest extends WorkerRequest {
 
   /// Standard context/device limits, with explicit RANK pooling.
   final ModelParams params;
+}
+
+/// Copied option scores in span order.
+class DecisionPoolSpanScoresResponse {
+  /// Model outputs for option spans only.
+  final Float32List scores;
+
+  /// Creates a response for a completed evaluation.
+  DecisionPoolSpanScoresResponse(this.scores);
 }

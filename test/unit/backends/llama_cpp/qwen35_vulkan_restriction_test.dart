@@ -392,6 +392,18 @@ void main() {
     expect(h.calls.calls, isEmpty);
   });
   test(
+    'a fixed Vulkan runtime can create a context after the architecture probe fails',
+    () {
+      final h = load(
+        unreadableArchitecture: true,
+        ggmlVersion: smallMatmulTileFixGgmlVersion,
+      );
+      final context = h.service.createContext(h.model, contextParams());
+      expect(h.service.getEmbeddingCapabilities(context).text, isTrue);
+    },
+  );
+
+  test(
     'actual CPU fallback never probes missing architecture for admission',
     () {
       final h = load(cpuFallback: true, architecture: null);

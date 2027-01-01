@@ -32,6 +32,12 @@ final class DecisionOnlyModelRequirements {
   }
 }
 
+/// Architectures with native Clef batch constraints.
+bool isClefArchitecture(String? architecture) =>
+    architecture == 'clef' ||
+    architecture == 'clef2' ||
+    architecture == 'clef-omni';
+
 final _architectureId = RegExp(r'^[a-zA-Z0-9_.-]+$');
 
 /// Identifies the Clef head by GGUF architecture or its required head fields.
@@ -40,7 +46,7 @@ DecisionOnlyModelRequirements? inspectDecisionOnlyModel(
 ) {
   final arch = metadata('general.architecture')?.trim();
   if (arch == null || !_architectureId.hasMatch(arch)) return null;
-  if (arch == 'clef' || arch == 'clef-omni') {
+  if (isClefArchitecture(arch)) {
     return DecisionOnlyModelRequirements(arch);
   }
   final routing = int.tryParse(

@@ -43,6 +43,12 @@ extension NativeReranking on LlamaCppService {
         unsupportedReason: LlamaCppService._openVinoRerankingUnsupported,
       );
     }
+    if (context.clef) {
+      return LlamaRerankingCapabilities(
+        isSupported: false,
+        unsupportedReason: 'Clef models do not support reranking.',
+      );
+    }
     _ensureContextUsable(contextHandle, context);
     final limits = _calls.embeddingContextInfo(context.pointer);
     if (limits.pooling != llama_pooling_type.LLAMA_POOLING_TYPE_RANK) {

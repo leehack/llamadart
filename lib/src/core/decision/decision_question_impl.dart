@@ -19,7 +19,7 @@ enum DecisionQuestionType {
 /// a state.
 ///
 /// Instructions are text or a JSON-like value. Laya reads [instructions]
-/// as text. LFM3 d1, vLLM d3, pplx-decider and Nemotron templates receive
+/// as text. LFM3 d1, vLLM d3, pplx-decider, Nemotron and Clef templates receive
 /// the original JSON value. Values in criteria, levels and noul descriptions
 /// must be JSON-like too: `null`, [bool], [num],
 /// [String], or a [List] or [Map] with [String] keys of JSON-like values.
@@ -62,9 +62,9 @@ sealed class DecisionQuestion {
   /// descriptions, keeping the first of any duplicates, and non-string
   /// `instructions` are exposed as `json.dumps(value)` text with
   /// `ensure_ascii=True` through [instructions] and [toJson]. LFM3 d1,
-  /// vLLM d3, pplx-decider and Nemotron receive the original JSON value.
+  /// vLLM d3, pplx-decider, Nemotron and Clef receive the original JSON value.
   /// An explicit null selects the default question on vLLM d3 and is accepted
-  /// by Nemotron. LFM3 d1 and pplx-decider reject it when answering.
+  /// by Nemotron. LFM3 d1, pplx-decider and Clef reject it when answering.
   /// A map produced by [toJson] has instruction text, so reading it back can
   /// change the prompt and score for those families. An explicit
   /// null instruction comes back as the string `"null"`.
@@ -123,7 +123,7 @@ sealed class DecisionQuestion {
   ///
   /// Writes non-string instructions as ASCII-escaped JSON text, including
   /// `"null"` for an explicit null. Passing this result to [fromJson] can
-  /// change the prompt and score for LFM3 d1, vLLM d3, pplx-decider and Nemotron.
+  /// change the prompt and score for LFM3 d1, vLLM d3, pplx-decider, Nemotron and Clef.
   Map<String, Object?> toJson();
 }
 

@@ -16,6 +16,7 @@ test/fixtures/flint/Flint.jinja -text
 test/fixtures/flint/render_upstream.json -text
 
 # llama-server parity fixtures hash these templates' exact bytes.
+test/fixtures/decision/clef_systemone.jinja -text
 test/fixtures/decision/lfm3_d1_systemone.jinja -text
 test/fixtures/decision/nemotron_systemone.jinja -text
 test/fixtures/decision/pplx_decider_v13_systemone.jinja -text

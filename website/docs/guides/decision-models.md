@@ -1,15 +1,14 @@
 ---
 title: Decision models for typed answers
 sidebar_label: Decision models
-description: Answer typed choice, score, and yes/no questions about a state with Laya, LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 Decision on llama.cpp.
+description: Answer typed choice, score, and yes/no questions about a state with Laya, LFM3 d1, vLLM d3, pplx-decider, Nemotron 3.5 Decision and Clef-Flash on llama.cpp.
 ---
 
-`DecisionEngine` answers typed questions about a state with one pass per question
-and no text generation. Load a ModernBERT encoder GGUF with a Laya safetensors
+`DecisionEngine` answers typed questions about a state without generating text. Load a ModernBERT encoder GGUF with a Laya safetensors
 head, or load an [LFM3 d1 decision GGUF](#load-an-lfm3-d1-gguf) or a
 [vLLM d3 or pplx-decider GGUF](#load-vllm-d3-and-pplx-decider-ggufs), or a
-[Nemotron 3.5 Decision GGUF](#load-a-nemotron-35-decision-gguf) on native
-llama.cpp. These models share the question and answer types.
+[Nemotron 3.5 Decision GGUF](#load-a-nemotron-35-decision-gguf), or a
+[Clef-Flash GGUF](#load-a-clef-flash-gguf) on native llama.cpp. These models share the question and answer types.
 
 Use it for classification-style decisions where a chat model would be slow or
 would need output parsing: routing a ticket, rating urgency, or checking a
@@ -20,8 +19,8 @@ ticket questions below from the command line, as
 [Laya Tetris example](../examples/laya-tetris) plays real-time Tetris with it
 in a Flutter app.
 
-Clef and Clef-Omni GGUFs contain their own decision head. When Clef is loaded in `LlamaEngine`, autoregressive generation and
-next-token scoring throw `LlamaUnsupportedException`. See
+Clef models throw `LlamaUnsupportedException` for autoregressive generation
+and next-token scoring in `LlamaEngine`. See
 [Embeddings](./embeddings) for Clef's two-token minimum.
 
 ## Glossary
@@ -32,12 +31,12 @@ The API keeps the names of TypeSafe's
 
 | Term | Plain meaning | In the API |
 | --- | --- | --- |
-| System One | Answer typed questions about an input in one fast encoder pass per question, without generating text | `systemOne`, `systemOneBatch` |
+| System One | Answer typed questions about an input in one pass per question or one joint pass per Clef request | `systemOne`, `systemOneBatch` |
 | state | The text or JSON being judged | `DecisionRequest.state`, `state:` |
 | instructions | The question text | `DecisionQuestion.instructions` |
 | criteria | A question's options: labels with descriptions, ordered levels, or descriptions of yes and no | `ChoiceQuestion.criteria`, `ScoreQuestion.levels`, `NoulQuestion.whenTrue`/`whenFalse` |
 | choice | Pick one option | `ChoiceQuestion`, `ChoiceAnswer.choice` |
-| score | Rate on ordered levels; Laya, vLLM d3, pplx-decider and Nemotron report the expected level. LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
+| score | Rate on ordered levels; Laya, vLLM d3, pplx-decider, Nemotron and Clef report the expected level. LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
 | legend | A score question's level descriptions, keyed `'0'`, `'1'`, ... | `ScoreAnswer.legend` |
 | noul | Yes/no; the answer is the probability that the statement is true | `NoulQuestion`, `NoulAnswer.noul` |
 | confidence | Model-family confidence, from 0 to 1 | `DecisionAnswer.confidence` |
@@ -48,7 +47,7 @@ The API keeps the names of TypeSafe's
 
 | Runtime | `DecisionEngine` |
 | --- | --- |
-| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions were validated only on macOS arm64 CPU and Metal. Nemotron 3.5 Decision was validated on macOS arm64 Metal. Other native platforms are untested. |
+| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions were validated only on macOS arm64 CPU and Metal. Nemotron 3.5 Decision and Clef-Flash were validated on macOS arm64 Metal. Other native platforms are untested. |
 | WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. Single-GGUF decisions require the native runtime. See [Web](#web) |
 | Native LiteRT-LM / `.litertlm` | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 | LiteRT-LM Web | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
@@ -265,6 +264,47 @@ probability-weighted level and preserve the original level descriptions.
 The Metal tests compare the tiny fixture and the 8B Q4_K_M model with the
 same llama.cpp revision.
 
+## Load a Clef-Flash GGUF
+
+Use [Clef-Flash](https://huggingface.co/ggml-org/Clef-Flash-GGUF) (`general.architecture=clef`) with llamadart-native v1.2.0-8 or later. Clef-2 and Clef-Omni throw `LlamaUnsupportedException` because they are not qualified.
+
+```dart
+final decisions = await DecisionEngine.load(
+  DecisionModel.gguf(ModelSource.path(clefFlashGgufPath)),
+);
+try {
+  final result = await decisions.systemOne(
+    state: {'ticket': 'I was charged twice.'},
+    questions: {
+      'refund': DecisionQuestion.noul('Does the customer need a refund?'),
+      'route': DecisionQuestion.choice('Which team should handle it?',
+        criteria: {'support': 'Order issues', 'billing': 'Payment issues'}),
+    },
+  );
+  print(result.choices['route']?.choice);
+} finally {
+  await decisions.dispose();
+}
+```
+
+Clef answers all questions about the state together. Each request must fit in
+one microbatch and can use at most 1,024 spans, one for each question and
+each option. The default token budget is 2,048 for the whole request.
+Set `DecisionModelParams.maxInputTokens` when loading to increase the token
+budget. For the span limit, split the questions across requests.
+
+State and instructions must be non-null. Choice questions take 1 to 255
+options sorted by their keys. Score questions take 2 to 10 levels and
+return the expected level. Yes/no uses the model template's descriptions
+when omitted. The checked models are the tiny Clef fixture and Clef-Flash
+Q4_K_M on macOS arm64 Metal.
+
+Clef-Flash accepts transcript tags such as `<think>`, `<tool_call>` and
+`<tool_response>` in state, instructions and options. Control-token spellings
+stay literal, and Clef markers are escaped. If tokenization produces a reserved
+token, the error names the spelling to remove or replace. Clef embeddings in
+`LlamaEngine` require `maxParallelGenerations: 1` and at least two tokens.
+
 ## Load a decision model
 
 The reference assets are the community GGUF conversion
@@ -400,7 +440,7 @@ doubles; Laya rounds its JSON to 4 decimals.
 The state is sent as text when it is a `String`, and as JSON text otherwise.
 Instructions can be text or a JSON-like value. Laya reads non-string
 instructions as `json.dumps(value, ensure_ascii=True)` text. LFM3 d1, vLLM d3,
-pplx-decider and Nemotron templates receive the original JSON value. States,
+pplx-decider, Nemotron and Clef templates receive the original JSON value. States,
 criteria, levels and
 descriptions must be JSON-like: `null`, `bool`, `num`, `String`, or a `List`
 or `Map` with `String` keys of such values. A request needs at least one
@@ -477,7 +517,7 @@ A list of choice labels becomes labels without descriptions, as in Laya.
 and noul `criteria` must be `null` or a map with optional `true` and `false`
 descriptions.
 
-For LFM3 d1, vLLM d3, pplx-decider and Nemotron, passing a question's `toJson()` output back to
+For LFM3 d1, vLLM d3, pplx-decider, Nemotron and Clef, passing a question's `toJson()` output back to
 `DecisionQuestion.fromJson()` can change its prompt and score. `toJson()`
 writes JSON instructions as text, including the string `"null"` for an
 explicit `null`.

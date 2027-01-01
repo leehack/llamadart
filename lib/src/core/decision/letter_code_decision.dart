@@ -173,12 +173,14 @@ Object? _templateText(Object? value, String field) {
   };
 }
 
-/// Interprets the single-token option logits in prompt order.
+/// Interprets the option scores in prompt order.
 DecisionAnswer decodeLetterCodeAnswer(
   DecisionFamily family,
   DecisionQuestion question,
-  Float32List logits,
-) {
+  Float32List logits, {
+  List<String>? choiceKeys,
+  int trueIndex = 1,
+}) {
   if (logits.length != question.optionCount || logits.isEmpty) {
     throw LlamaInferenceException(
       '${family.type} backend returned the wrong number of logits.',
@@ -207,7 +209,7 @@ DecisionAnswer decodeLetterCodeAnswer(
   final total = weights.fold(0.0, (sum, weight) => sum + weight);
   final probabilities = [for (final weight in weights) weight / total];
   if (question is NoulQuestion) {
-    final noul = probabilities[1];
+    final noul = probabilities[trueIndex];
     return NoulAnswer(
       noul: noul,
       confidence: math.max(noul, 1 - noul),
@@ -219,6 +221,7 @@ DecisionAnswer decodeLetterCodeAnswer(
   final mode = probabilities.indexOf(probabilities.reduce(math.max));
   final count = probabilities.length;
   if (question is ChoiceQuestion) {
+    final keys = choiceKeys ?? question.criteria.keys;
     final uniform = 1 / count;
     final confidence = vllmD3
         ? _entropyConfidence(probabilities)
@@ -226,8 +229,8 @@ DecisionAnswer decodeLetterCodeAnswer(
         ? 1.0
         : math.max(0.0, (probabilities[mode] - uniform) / (1 - uniform));
     return ChoiceAnswer(
-      choice: question.criteria.keys.elementAt(mode),
-      probabilities: Map.fromIterables(question.criteria.keys, probabilities),
+      choice: keys.elementAt(mode),
+      probabilities: Map.fromIterables(keys, probabilities),
       confidence: confidence,
       actProbability: null,
     );
@@ -271,7 +274,8 @@ double _entropyConfidence(List<double> probabilities) {
 String _compactSortedJson(Object? value) {
   switch (value) {
     case Map():
-      final keys = value.keys.cast<String>().toList()..sort(_compareCodePoints);
+      final keys = value.keys.cast<String>().toList()
+        ..sort(compareDecisionCodePoints);
       final entries = [
         for (final key in keys)
           '${jsonEncode(key)}:${_compactSortedJson(value[key])}',
@@ -289,7 +293,8 @@ String _compactSortedJson(Object? value) {
   }
 }
 
-int _compareCodePoints(String first, String second) {
+/// Compares JSON keys in code-point order, as UTF-8 byte order does.
+int compareDecisionCodePoints(String first, String second) {
   final a = first.runes.iterator;
   final b = second.runes.iterator;
   while (a.moveNext()) {

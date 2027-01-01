@@ -114,7 +114,7 @@ Key format-specific behavior and exceptions:
   embeddings. Autoregressive generation and next-token scoring throw
   `LlamaUnsupportedException` on native llama.cpp and on WebGPU with bridge
   assets v0.1.117+.
-- **Clef decision-only models:** Clef and Clef-Omni reject autoregressive
+- **Clef decision-only models:** Clef-Flash, Clef-2 and Clef-Omni reject autoregressive
   generation and next-token scoring with `LlamaUnsupportedException`.
   [Embedding inputs](../guides/embeddings) require at least two tokens.
 - **Generic JSON fallback:** When a selected template has no recognized native
@@ -174,7 +174,7 @@ and scoped platform receipts in the
 - **Embeddings:** [Embeddings](../guides/embeddings) (`LlamaEngine` text
   embeddings with GGUF, and LiteRT-LM CPU multimodal embeddings with `.litertlm`).
 - **Decision models:** [Decision models](../guides/decision-models)
-  (`DecisionEngine` loads Laya with a GGUF backbone and a `.safetensors` head, or an LFM3 d1, vLLM d3, pplx-decider or Nemotron 3.5 Decision GGUF).
+  (`DecisionEngine` loads Laya with a GGUF backbone and a `.safetensors` head, or an LFM3 d1, vLLM d3, pplx-decider, Nemotron 3.5 Decision, or Clef-Flash GGUF).
 - **Image generation (Preview):** [Image generation](../guides/image-generation)
   (`ImageGenerationEngine` loading compatible GGUF, `.safetensors`, and
   explicit-role `.ckpt`/`.pth`/`.pt` weights — separate from `LlamaEngine`).

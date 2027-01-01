@@ -345,6 +345,7 @@ accelerators are unavailable.
 | Feature | Native llama.cpp | WebGPU | Native LiteRT-LM | LiteRT-LM Web |
 | --- | --- | --- | --- | --- |
 | LFM3 d1, vLLM d3 and pplx-decider decision GGUFs | Experimental text decisions validated only on macOS arm64 CPU and Metal. Other native platforms are untested. [LFM3 d1 loading and limits](../guides/decision-models#load-an-lfm3-d1-gguf) and [vLLM d3 and pplx-decider loading and limits](../guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
+| Clef-Flash decision GGUFs | Experimental joint text decisions validated on macOS arm64 Metal with llamadart-native v1.2.0-8 or later. [Loading and limits](../guides/decision-models#load-a-clef-flash-gguf) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Nemotron 3.5 Decision GGUFs | Experimental text decisions validated on macOS arm64 Metal with llamadart-native v1.2.0-8 or later. [Loading and limits](../guides/decision-models#load-a-nemotron-35-decision-gguf) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Decision tasks (cooperative) | Preflight stop or post-dispatch answer discard; no native interruption | Same, with decision-capable bridge assets | No | No |
 | LFM2 Python tool argument types | Declared legacy ToolParam types; copied string backslashes preserved | Same Dart parser; inference requires LFM-capable assets | N/A: LFM GGUF format | N/A: LFM GGUF format |

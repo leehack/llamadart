@@ -946,6 +946,16 @@
     },
     {
       "surfaces": [
+        "matrix:Clef-Flash decision GGUFs"
+      ],
+      "exemption": {
+        "id": "clef-flash-decision",
+        "reason": "The local-only clef-decision-smoke compares joint prompt usage and answers for the tiny and Clef-Flash Q4_K_M GGUFs on macOS arm64 Metal against pinned upstream responses. Unit tests cover one-token refusals, prompt framing and optional native exports. No validation pack covers this family.",
+        "issue": "https://github.com/leehack/llamadart/issues/1125"
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Nemotron 3.5 Decision GGUFs"
       ],
       "exemption": {

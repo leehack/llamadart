@@ -5568,6 +5568,36 @@ dev_dependencies:
       }
     });
 
+    test('Clef decision parity requires a model and uses Metal', () async {
+      const scenario = ['--scenario', 'clef-decision-smoke'];
+      const model = ['--model-path', 'models/clef.gguf'];
+      final result = await runLocalE2e(
+        [...scenario, ...model, '--backend', 'metal', '--dry-run'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        contains(
+          'LLAMADART_CLEF_MODEL_PATH=models/clef.gguf dart test -p vm '
+          '--run-skipped -t local-only test/e2e/backends/joint_span_decision_e2e_test.dart',
+        ),
+      );
+      for (final (args, message) in [
+        (<String>[], '--model-path is required'),
+        ([...model, '--backend', 'cpu'], 'requires --backend metal'),
+      ]) {
+        final rejected = await runLocalE2e([
+          ...scenario,
+          ...args,
+          '--dry-run',
+        ], projectRoot: '/repo');
+        expect(rejected.exitCode, 64);
+        expect(rejected.stderr, contains(message));
+      }
+    });
+
     test('letter-code decision scenarios pass through CPU and Metal', () async {
       for (final backend in [null, 'metal']) {
         final result = await runLocalE2e(

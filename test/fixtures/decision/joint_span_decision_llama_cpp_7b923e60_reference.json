@@ -1,0 +1,2073 @@
+{
+  "commit": "7b923e60af99239b876f33c192b736623ab573cf",
+  "backend": "metal",
+  "flags": [
+    "-c",
+    "4096",
+    "-b",
+    "4096",
+    "-ub",
+    "4096",
+    "-ngl",
+    "99",
+    "-np",
+    "1",
+    "-t",
+    "2",
+    "--no-warmup"
+  ],
+  "runs": [
+    {
+      "id": "tiny",
+      "sha256": "c921ae512ff384e4cb5fcef8d2c0017ef0c01b38fbec5ddcf01ba078e7b20012",
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "A refund was requested.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Was a refund requested?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.7420339164494777
+              }
+            },
+            "usage": {
+              "input_tokens": 219,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_described": {
+          "request": {
+            "state": {
+              "ready": true
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Ready?",
+                "criteria": {
+                  "false": "wait",
+                  "true": "proceed"
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.419245612554162
+              }
+            },
+            "usage": {
+              "input_tokens": 191,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_1": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-0",
+                "probabilities": {
+                  "queue-0": 1.0
+                },
+                "confidence": 1.0
+              }
+            },
+            "usage": {
+              "input_tokens": 186,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_2": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-0": 0.4741896536019294,
+                  "queue-1": 0.5258103463980706
+                },
+                "confidence": 0.05162069279614112
+              }
+            },
+            "usage": {
+              "input_tokens": 216,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-2",
+                "probabilities": {
+                  "queue-0": 0.29305849999266437,
+                  "queue-1": 0.33147065562730493,
+                  "queue-2": 0.37547084438003064
+                },
+                "confidence": 0.06320626657004598
+              }
+            },
+            "usage": {
+              "input_tokens": 246,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_33": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-32": {
+                    "order": 32
+                  },
+                  "queue-31": {
+                    "order": 31
+                  },
+                  "queue-30": {
+                    "order": 30
+                  },
+                  "queue-29": {
+                    "order": 29
+                  },
+                  "queue-28": {
+                    "order": 28
+                  },
+                  "queue-27": {
+                    "order": 27
+                  },
+                  "queue-26": {
+                    "order": 26
+                  },
+                  "queue-25": {
+                    "order": 25
+                  },
+                  "queue-24": {
+                    "order": 24
+                  },
+                  "queue-23": {
+                    "order": 23
+                  },
+                  "queue-22": {
+                    "order": 22
+                  },
+                  "queue-21": {
+                    "order": 21
+                  },
+                  "queue-20": {
+                    "order": 20
+                  },
+                  "queue-19": {
+                    "order": 19
+                  },
+                  "queue-18": {
+                    "order": 18
+                  },
+                  "queue-17": {
+                    "order": 17
+                  },
+                  "queue-16": {
+                    "order": 16
+                  },
+                  "queue-15": {
+                    "order": 15
+                  },
+                  "queue-14": {
+                    "order": 14
+                  },
+                  "queue-13": {
+                    "order": 13
+                  },
+                  "queue-12": {
+                    "order": 12
+                  },
+                  "queue-11": {
+                    "order": 11
+                  },
+                  "queue-10": {
+                    "order": 10
+                  },
+                  "queue-9": {
+                    "order": 9
+                  },
+                  "queue-8": {
+                    "order": 8
+                  },
+                  "queue-7": {
+                    "order": 7
+                  },
+                  "queue-6": {
+                    "order": 6
+                  },
+                  "queue-5": {
+                    "order": 5
+                  },
+                  "queue-4": {
+                    "order": 4
+                  },
+                  "queue-3": {
+                    "order": 3
+                  },
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-24",
+                "probabilities": {
+                  "queue-0": 0.017968504250141168,
+                  "queue-1": 0.02019381850500317,
+                  "queue-10": 0.026394990846403135,
+                  "queue-11": 0.029502132845507407,
+                  "queue-12": 0.03284640281189069,
+                  "queue-13": 0.034738378721317846,
+                  "queue-14": 0.039555859465236605,
+                  "queue-15": 0.039085289852594636,
+                  "queue-16": 0.028597515657789827,
+                  "queue-17": 0.026428922771626083,
+                  "queue-18": 0.032936946328710665,
+                  "queue-19": 0.032665360875049496,
+                  "queue-2": 0.02279261175318193,
+                  "queue-20": 0.02959055405345844,
+                  "queue-21": 0.032633149903254895,
+                  "queue-22": 0.03559725227586421,
+                  "queue-23": 0.03820443821519058,
+                  "queue-24": 0.04295185452873764,
+                  "queue-25": 0.04286007477979902,
+                  "queue-26": 0.031195890254528107,
+                  "queue-27": 0.02896602646089908,
+                  "queue-28": 0.036174581327392465,
+                  "queue-29": 0.0358882423546245,
+                  "queue-3": 0.023848218132079806,
+                  "queue-30": 0.030894323927375976,
+                  "queue-31": 0.03406272545993531,
+                  "queue-32": 0.03769651269559882,
+                  "queue-4": 0.027328007085337006,
+                  "queue-5": 0.02708559769255978,
+                  "queue-6": 0.019245206269840512,
+                  "queue-7": 0.017669849242978392,
+                  "queue-8": 0.022284329286896505,
+                  "queue-9": 0.02211643136919616
+                },
+                "confidence": 0.013044099982760692
+              }
+            },
+            "usage": {
+              "input_tokens": 1216,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 0.5190203005462858,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  }
+                },
+                "probabilities": {
+                  "0": 0.48097969945371416,
+                  "1": 0.5190203005462858
+                },
+                "confidence": 0.03804060109257168
+              }
+            },
+            "usage": {
+              "input_tokens": 216,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.6813908984553694,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  }
+                },
+                "probabilities": {
+                  "0": 0.2040561529720171,
+                  "1": 0.21750778678785718,
+                  "2": 0.27142506905286495,
+                  "3": 0.3070109911872608
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 272,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_5": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 2.3327829842207866,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  }
+                },
+                "probabilities": {
+                  "0": 0.14563312666638176,
+                  "1": 0.15646267557590327,
+                  "2": 0.1966022300007155,
+                  "3": 0.22209202238454576,
+                  "4": 0.2792099453724538
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 300,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 4.4960894690196875,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  }
+                },
+                "probabilities": {
+                  "0": 0.07445579992897151,
+                  "1": 0.08284610733563312,
+                  "2": 0.1047266995970745,
+                  "3": 0.11599909388356211,
+                  "4": 0.14252580957690864,
+                  "5": 0.11895378579105646,
+                  "6": 0.09902822244639742,
+                  "7": 0.0800776858138637,
+                  "8": 0.09627378243792105,
+                  "9": 0.08511301318861146
+                },
+                "confidence": 0.10411300055172779
+              }
+            },
+            "usage": {
+              "input_tokens": 441,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_12": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  },
+                  {
+                    "level": 10
+                  },
+                  {
+                    "level": 11
+                  }
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.quality: \"criteria\" must be an array of 2 to 10 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "joint_json": {
+          "request": {
+            "state": {
+              "é": [
+                "雪",
+                {
+                  "z": 1e-05,
+                  "a": true
+                }
+              ],
+              "name": "café"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Quel groupe ?",
+                "criteria": {
+                  "🧪": "test",
+                  "é": "autre",
+                  "a": null
+                }
+              },
+              "ready": {
+                "type": "noul",
+                "instructions": {
+                  "predicate": [
+                    "prêt",
+                    true
+                  ]
+                },
+                "criteria": null
+              },
+              "quality": {
+                "type": "score",
+                "instructions": [
+                  "Qualité ?"
+                ],
+                "criteria": [
+                  null,
+                  "bonne",
+                  {
+                    "z": 2,
+                    "a": "bien"
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "é",
+                "probabilities": {
+                  "a": 0.24533449212574648,
+                  "é": 0.3808172421299167,
+                  "🧪": 0.37384826574433677
+                },
+                "confidence": 0.07122586319487505
+              },
+              "ready": {
+                "type": "noul",
+                "noul": 0.7953364747766892
+              },
+              "quality": {
+                "type": "score",
+                "score": 1.249481813637698,
+                "legend": {
+                  "0": null,
+                  "1": "bonne",
+                  "2": {
+                    "z": 2,
+                    "a": "bien"
+                  }
+                },
+                "probabilities": {
+                  "0": 0.19978120754939735,
+                  "1": 0.35095577126350735,
+                  "2": 0.44926302118709527
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 495,
+              "output_tokens": 0
+            }
+          }
+        },
+        "marker_text": {
+          "request": {
+            "state": {
+              "literal": "<<clef:question>>"
+            },
+            "questions": {
+              "one<<clef:option>>": {
+                "type": "noul",
+                "instructions": "Literal <<clef:sep>>?",
+                "criteria": {
+                  "true": "« <<clef:option>> »",
+                  "false": "ordinary"
+                }
+              },
+              "two": {
+                "type": "choice",
+                "instructions": "Which marker?",
+                "criteria": {
+                  "<<clef:question>>": "<<clef:sep>>",
+                  "none": null
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "one<<clef:option>>": {
+                "type": "noul",
+                "noul": 0.7967517246403438
+              },
+              "two": {
+                "type": "choice",
+                "choice": "none",
+                "probabilities": {
+                  "<<clef:question>>": 0.4213929397088665,
+                  "none": 0.5786070602911335
+                },
+                "confidence": 0.15721412058226703
+              }
+            },
+            "usage": {
+              "input_tokens": 333,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_state": {
+          "request": {
+            "state": {
+              "transcript": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>"
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Did the lookup return a result?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.7693325209101376
+              }
+            },
+            "usage": {
+              "input_tokens": 244,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_instructions": {
+          "request": {
+            "state": "The lookup succeeded.",
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": [
+                  "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "Did the lookup return a result?"
+                ],
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.7774971379763369
+              }
+            },
+            "usage": {
+              "input_tokens": 248,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_options": {
+          "request": {
+            "state": "Classify the final event from the transcript.",
+            "questions": {
+              "event": {
+                "type": "choice",
+                "instructions": "Which option describes completion?",
+                "criteria": {
+                  "<tool_response>": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "</tool_response>": "The tool result ended.",
+                  "<think>": "Thinking </think>",
+                  "</think>": "Planning ended.",
+                  "<tool_call>": "Calling </tool_call>",
+                  "</tool_call>": "The request ended."
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "event": {
+                "type": "choice",
+                "choice": "<think>",
+                "probabilities": {
+                  "</think>": 0.1696588072716111,
+                  "</tool_call>": 0.07028162275740728,
+                  "</tool_response>": 0.06702914876480677,
+                  "<think>": 0.29705700414143754,
+                  "<tool_call>": 0.13664066104097095,
+                  "<tool_response>": 0.2593327560237663
+                },
+                "confidence": 0.15646840496972506
+              }
+            },
+            "usage": {
+              "input_tokens": 335,
+              "output_tokens": 0
+            }
+          }
+        },
+        "missing_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": "Ready?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "\"state\" must be provided",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "missing_instructions": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": null,
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_instructions": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": "",
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "the instructions and the options of a question must not be empty",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_choice": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Pick.",
+                "criteria": {}
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be a non-empty object",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "one_level": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "score",
+                "instructions": "Rate.",
+                "criteria": [
+                  "one"
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be an array of 2 to 10 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "flash-q4_k_m",
+      "sha256": "eef2968c238a80d49d340430f22410ea3db9934ad1c6fdb233a503cbf9a9b54e",
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "A refund was requested.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Was a refund requested?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9820224250040687
+              }
+            },
+            "usage": {
+              "input_tokens": 146,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_described": {
+          "request": {
+            "state": {
+              "ready": true
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Ready?",
+                "criteria": {
+                  "false": "wait",
+                  "true": "proceed"
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.9363676196000811
+              }
+            },
+            "usage": {
+              "input_tokens": 128,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_1": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-0",
+                "probabilities": {
+                  "queue-0": 1.0
+                },
+                "confidence": 1.0
+              }
+            },
+            "usage": {
+              "input_tokens": 122,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_2": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-0": 0.4552256841876683,
+                  "queue-1": 0.5447743158123318
+                },
+                "confidence": 0.08954863162466364
+              }
+            },
+            "usage": {
+              "input_tokens": 142,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-0": 0.26894666334394546,
+                  "queue-1": 0.39796441838002633,
+                  "queue-2": 0.3330889182760282
+                },
+                "confidence": 0.09694662757003951
+              }
+            },
+            "usage": {
+              "input_tokens": 162,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_33": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-32": {
+                    "order": 32
+                  },
+                  "queue-31": {
+                    "order": 31
+                  },
+                  "queue-30": {
+                    "order": 30
+                  },
+                  "queue-29": {
+                    "order": 29
+                  },
+                  "queue-28": {
+                    "order": 28
+                  },
+                  "queue-27": {
+                    "order": 27
+                  },
+                  "queue-26": {
+                    "order": 26
+                  },
+                  "queue-25": {
+                    "order": 25
+                  },
+                  "queue-24": {
+                    "order": 24
+                  },
+                  "queue-23": {
+                    "order": 23
+                  },
+                  "queue-22": {
+                    "order": 22
+                  },
+                  "queue-21": {
+                    "order": 21
+                  },
+                  "queue-20": {
+                    "order": 20
+                  },
+                  "queue-19": {
+                    "order": 19
+                  },
+                  "queue-18": {
+                    "order": 18
+                  },
+                  "queue-17": {
+                    "order": 17
+                  },
+                  "queue-16": {
+                    "order": 16
+                  },
+                  "queue-15": {
+                    "order": 15
+                  },
+                  "queue-14": {
+                    "order": 14
+                  },
+                  "queue-13": {
+                    "order": 13
+                  },
+                  "queue-12": {
+                    "order": 12
+                  },
+                  "queue-11": {
+                    "order": 11
+                  },
+                  "queue-10": {
+                    "order": 10
+                  },
+                  "queue-9": {
+                    "order": 9
+                  },
+                  "queue-8": {
+                    "order": 8
+                  },
+                  "queue-7": {
+                    "order": 7
+                  },
+                  "queue-6": {
+                    "order": 6
+                  },
+                  "queue-5": {
+                    "order": 5
+                  },
+                  "queue-4": {
+                    "order": 4
+                  },
+                  "queue-3": {
+                    "order": 3
+                  },
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-0": 0.11588642718557636,
+                  "queue-1": 0.12098425919403298,
+                  "queue-10": 0.09396454791452237,
+                  "queue-11": 0.06394940427058263,
+                  "queue-12": 0.03758995390880514,
+                  "queue-13": 0.03450908160751463,
+                  "queue-14": 0.020292623276222586,
+                  "queue-15": 0.017239757984948978,
+                  "queue-16": 0.014512594115060813,
+                  "queue-17": 0.011436430168302153,
+                  "queue-18": 0.014052452635177872,
+                  "queue-19": 0.01164250369781058,
+                  "queue-2": 0.048890818562369986,
+                  "queue-20": 0.023552648819310736,
+                  "queue-21": 0.009941127079401401,
+                  "queue-22": 0.007573235340079308,
+                  "queue-23": 0.006295872417225212,
+                  "queue-24": 0.00706917639477001,
+                  "queue-25": 0.006426356785677287,
+                  "queue-26": 0.007839760033786263,
+                  "queue-27": 0.0060191806930345254,
+                  "queue-28": 0.008401283923624664,
+                  "queue-29": 0.007204903210846478,
+                  "queue-3": 0.047255239328923726,
+                  "queue-30": 0.02060258277753473,
+                  "queue-31": 0.009371460399337114,
+                  "queue-32": 0.007273181047429978,
+                  "queue-4": 0.05931170062262481,
+                  "queue-5": 0.039716380921778885,
+                  "queue-6": 0.031288630242742775,
+                  "queue-7": 0.027050232185418098,
+                  "queue-8": 0.02988398523404073,
+                  "queue-9": 0.032972208021486205
+                },
+                "confidence": 0.09351501729384651
+              }
+            },
+            "usage": {
+              "input_tokens": 832,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 0.8782989299829793,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  }
+                },
+                "probabilities": {
+                  "0": 0.12170107001702068,
+                  "1": 0.8782989299829793
+                },
+                "confidence": 0.7565978599659586
+              }
+            },
+            "usage": {
+              "input_tokens": 137,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.9190049836944243,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  }
+                },
+                "probabilities": {
+                  "0": 0.039894137033020985,
+                  "1": 0.1882751604933673,
+                  "2": 0.5847622842197779,
+                  "3": 0.18706841825383372
+                },
+                "confidence": 0.544868147186757
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_5": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.9917818062627526,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  }
+                },
+                "probabilities": {
+                  "0": 0.03723188942433662,
+                  "1": 0.18662406492454564,
+                  "2": 0.5581018768420661,
+                  "3": 0.18321468758213194,
+                  "4": 0.03482748122691972
+                },
+                "confidence": 0.5717020884923416
+              }
+            },
+            "usage": {
+              "input_tokens": 191,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 2.2198880120154123,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  }
+                },
+                "probabilities": {
+                  "0": 0.03245792899997892,
+                  "1": 0.18502439970787823,
+                  "2": 0.506681960859124,
+                  "3": 0.1984220732238195,
+                  "4": 0.03200953251758772,
+                  "5": 0.01078839168124148,
+                  "6": 0.013674260698387114,
+                  "7": 0.009773536707389063,
+                  "8": 0.006718179142122905,
+                  "9": 0.004449736462471137
+                },
+                "confidence": 0.7120925890275662
+              }
+            },
+            "usage": {
+              "input_tokens": 282,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_12": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  },
+                  {
+                    "level": 10
+                  },
+                  {
+                    "level": 11
+                  }
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.quality: \"criteria\" must be an array of 2 to 10 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "joint_json": {
+          "request": {
+            "state": {
+              "é": [
+                "雪",
+                {
+                  "z": 1e-05,
+                  "a": true
+                }
+              ],
+              "name": "café"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Quel groupe ?",
+                "criteria": {
+                  "🧪": "test",
+                  "é": "autre",
+                  "a": null
+                }
+              },
+              "ready": {
+                "type": "noul",
+                "instructions": {
+                  "predicate": [
+                    "prêt",
+                    true
+                  ]
+                },
+                "criteria": null
+              },
+              "quality": {
+                "type": "score",
+                "instructions": [
+                  "Qualité ?"
+                ],
+                "criteria": [
+                  null,
+                  "bonne",
+                  {
+                    "z": 2,
+                    "a": "bien"
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "a",
+                "probabilities": {
+                  "a": 0.7007358769008382,
+                  "é": 0.21575659787952062,
+                  "🧪": 0.08350752521964118
+                },
+                "confidence": 0.5511038153512572
+              },
+              "ready": {
+                "type": "noul",
+                "noul": 0.1579255939971065
+              },
+              "quality": {
+                "type": "score",
+                "score": 0.889744487062289,
+                "legend": {
+                  "0": null,
+                  "1": "bonne",
+                  "2": {
+                    "z": 2,
+                    "a": "bien"
+                  }
+                },
+                "probabilities": {
+                  "0": 0.38105098565449225,
+                  "1": 0.34815354162872625,
+                  "2": 0.2707954727167814
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 325,
+              "output_tokens": 0
+            }
+          }
+        },
+        "marker_text": {
+          "request": {
+            "state": {
+              "literal": "<<clef:question>>"
+            },
+            "questions": {
+              "one<<clef:option>>": {
+                "type": "noul",
+                "instructions": "Literal <<clef:sep>>?",
+                "criteria": {
+                  "true": "« <<clef:option>> »",
+                  "false": "ordinary"
+                }
+              },
+              "two": {
+                "type": "choice",
+                "instructions": "Which marker?",
+                "criteria": {
+                  "<<clef:question>>": "<<clef:sep>>",
+                  "none": null
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "one<<clef:option>>": {
+                "type": "noul",
+                "noul": 0.5902214658246865
+              },
+              "two": {
+                "type": "choice",
+                "choice": "<<clef:question>>",
+                "probabilities": {
+                  "<<clef:question>>": 0.8191609838043944,
+                  "none": 0.18083901619560558
+                },
+                "confidence": 0.6383219676087888
+              }
+            },
+            "usage": {
+              "input_tokens": 212,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_state": {
+          "request": {
+            "state": {
+              "transcript": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>"
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Did the lookup return a result?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.9527045378075973
+              }
+            },
+            "usage": {
+              "input_tokens": 164,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_instructions": {
+          "request": {
+            "state": "The lookup succeeded.",
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": [
+                  "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "Did the lookup return a result?"
+                ],
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.9785371539703109
+              }
+            },
+            "usage": {
+              "input_tokens": 166,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_options": {
+          "request": {
+            "state": "Classify the final event from the transcript.",
+            "questions": {
+              "event": {
+                "type": "choice",
+                "instructions": "Which option describes completion?",
+                "criteria": {
+                  "<tool_response>": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "</tool_response>": "The tool result ended.",
+                  "<think>": "Thinking </think>",
+                  "</think>": "Planning ended.",
+                  "<tool_call>": "Calling </tool_call>",
+                  "</tool_call>": "The request ended."
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "event": {
+                "type": "choice",
+                "choice": "</tool_call>",
+                "probabilities": {
+                  "</think>": 0.12814301385558852,
+                  "</tool_call>": 0.3495690469256277,
+                  "</tool_response>": 0.2118870306677344,
+                  "<think>": 0.12920892530591643,
+                  "<tool_call>": 0.08985247951595578,
+                  "<tool_response>": 0.09133950372917722
+                },
+                "confidence": 0.2194828563107532
+              }
+            },
+            "usage": {
+              "input_tokens": 222,
+              "output_tokens": 0
+            }
+          }
+        },
+        "missing_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": "Ready?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "\"state\" must be provided",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "missing_instructions": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": null,
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_instructions": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "noul",
+                "instructions": "",
+                "criteria": null
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "the instructions and the options of a question must not be empty",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_choice": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Pick.",
+                "criteria": {}
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be a non-empty object",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "one_level": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "score",
+                "instructions": "Rate.",
+                "criteria": [
+                  "one"
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be an array of 2 to 10 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

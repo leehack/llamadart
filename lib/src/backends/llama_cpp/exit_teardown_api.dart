@@ -1561,6 +1561,30 @@ final class LlamaCppObjectCalls {
     }
 
     final vocab = llama_model_get_vocab(model);
+    return (
+      labels: labels,
+      maskTokenId: llama_vocab_mask(vocab),
+      vocabSize: llama_vocab_n_tokens(vocab),
+      maxTrainContextTokens: llama_model_n_ctx_train(model),
+      controlOrUnknownTokenTexts: _decisionTokenSpellings(vocab, 'Nemotron'),
+    );
+  }
+
+  /// Copies the vocabulary data needed to keep Clef prompt text literal.
+  ({int hiddenSize, Map<int, String> spellings}) clefDecisionModelInfo(
+    Pointer<llama_model> model,
+  ) {
+    failures.ensureUsable(model, 'This decision model');
+    return (
+      hiddenSize: llama_model_n_embd(model),
+      spellings: _decisionTokenSpellings(llama_model_get_vocab(model), 'Clef'),
+    );
+  }
+
+  Map<int, String> _decisionTokenSpellings(
+    Pointer<llama_vocab> vocab,
+    String family,
+  ) {
     final vocabSize = llama_vocab_n_tokens(vocab);
     final spellings = <int, String>{};
     final specialAttributes =
@@ -1575,17 +1599,162 @@ final class LlamaCppObjectCalls {
         spellings[token] = text.cast<Utf8>().toDartString();
       } on FormatException {
         throw LlamaUnsupportedException(
-          'The Nemotron decision GGUF spelling for token id $token is not valid UTF-8.',
+          'The $family decision GGUF spelling for token id $token is not valid UTF-8.',
         );
       }
     }
-    return (
-      labels: labels,
-      maskTokenId: llama_vocab_mask(vocab),
-      vocabSize: vocabSize,
-      maxTrainContextTokens: llama_model_n_ctx_train(model),
-      controlOrUnknownTokenTexts: spellings,
+    return spellings;
+  }
+
+  /// The guarded pool-span additions to the mixed-batch ABI.
+  bool get supportsDecisionPoolSpans => mixedBatch?.poolSpans != null;
+
+  /// Reads the supported span count for a live context.
+  int decisionMaxSpans(Pointer<llama_context> context) {
+    failures.ensureUsable(context, 'This decision context');
+    return mixedBatch?.poolSpans?.maxSpans(context) ?? 0;
+  }
+
+  /// Evaluates a single sequence and copies only the finite option scores.
+  Float32List decisionBatchPoolSpans(
+    Pointer<llama_context> context,
+    Int32List prompt,
+    Int32List tokenSpans,
+    Int32List spanTypes, {
+    required bool embeddingsEnabled,
+    required int vocabSize,
+    required int capacity,
+    required int maxSpans,
+  }) {
+    failures.ensureUsable(context, 'This decision context');
+    final api = mixedBatch;
+    final pool = api?.poolSpans;
+    if (api == null || pool == null) {
+      throw LlamaUnsupportedException(clefPoolSpanRuntimeRequirement);
+    }
+    if (!embeddingsEnabled || maxSpans <= 0) {
+      throw LlamaUnsupportedException(
+        'Clef pool-span scoring requires a context created for DecisionEngine '
+        'with embeddings enabled and NONE pooling. Load with DecisionModel.gguf.',
+      );
+    }
+    if (prompt.length < 2 || prompt.length > capacity) {
+      throw LlamaContextException(
+        'Clef needs ${prompt.length} prompt tokens in one microbatch. The '
+        'context accepts 2 to $capacity. Shorten the state or questions, '
+        'or increase DecisionModelParams.maxInputTokens.',
+      );
+    }
+    if (tokenSpans.length != prompt.length ||
+        prompt.any((token) => token < 0 || token >= vocabSize) ||
+        spanTypes.length > maxSpans ||
+        spanTypes.length > prompt.length) {
+      throw LlamaDecisionException(
+        'Invalid Clef span counts or token ids. Split the questions into '
+        'separate requests if the span count exceeds $maxSpans.',
+      );
+    }
+    final optionIds = _checkClefSpans(tokenSpans, spanTypes);
+    final batch = _createMixedBatch(context, 'Clef decision');
+    try {
+      return using((arena) {
+        final position = arena<llama_pos>();
+        for (final (index, token) in prompt.indexed) {
+          final row = api.addToken(batch, 0, token);
+          position.value = index;
+          final span = tokenSpans[index];
+          if (row != index ||
+              !api.setPosition(batch, row, position) ||
+              !api.setOutputRow(batch, row, true) ||
+              (span != 0 && !pool.setSpan(batch, row, span))) {
+            throw LlamaInferenceException(
+              'Could not configure Clef row $index.',
+            );
+          }
+        }
+        for (final (index, type) in spanTypes.indexed) {
+          if (!pool.setType(batch, index + 1, type)) {
+            throw LlamaInferenceException(
+              'Could not assign Clef span type $type.',
+            );
+          }
+        }
+        _processMixedBatch(
+          context,
+          batch,
+          'Clef decision',
+          'v1.2.0-8',
+          checkGpuDeviceLoss: failures.usesVulkan(context),
+        );
+        final score = arena<Float>();
+        final scores = Float32List(optionIds.length);
+        for (final (index, span) in optionIds.indexed) {
+          score.value = double.nan;
+          final status = pool.readScore(context, span, score);
+          if (status == _statusException) {
+            failures.throwIfCaught(
+              'llama_dart_get_pool_span_score',
+              LlamaInferenceException.new,
+              freeOnly: [context],
+              checkGpuDeviceLoss: failures.usesVulkan(context),
+            );
+          }
+          if (status != 0 || !score.value.isFinite) {
+            throw LlamaInferenceException(
+              'Clef option span $span returned no finite score (status $status).',
+            );
+          }
+          scores[index] = score.value;
+        }
+        return scores;
+      });
+    } finally {
+      api.free(batch);
+    }
+  }
+
+  List<int> _checkClefSpans(Int32List tokenSpans, Int32List types) {
+    Never invalid() => throw LlamaDecisionException(
+      'Clef spans must be non-empty, contiguous and ordered, '
+      'with each question followed by its options.',
     );
+
+    var lastId = 0;
+    var previous = 0;
+    for (final id in tokenSpans) {
+      if (id < 0 || id > types.length) invalid();
+      if (id != 0 && id != previous) {
+        lastId++;
+        if (id != lastId) invalid();
+      }
+      previous = id;
+    }
+    if (lastId != types.length) invalid();
+
+    final optionIds = <int>[];
+    var questionType = 0;
+    var options = 0;
+    bool validQuestion() => switch (questionType) {
+      1 => options == 2,
+      2 => options >= 1 && options <= 255,
+      3 => options >= 2 && options <= 10,
+      _ => false,
+    };
+    for (final (index, type) in types.indexed) {
+      if (type == 4) {
+        if (questionType == 0) invalid();
+        optionIds.add(index + 1);
+        options++;
+      } else {
+        if (type < 1 || type > 3 || (questionType != 0 && !validQuestion())) {
+          invalid();
+        }
+        questionType = type;
+        options = 0;
+      }
+    }
+    if (!validQuestion()) invalid();
+    return optionIds;
   }
 
   /// Evaluates a whole prompt and copies the requested logits before reuse.
@@ -1680,8 +1849,9 @@ final class LlamaCppObjectCalls {
     Pointer<llama_context> context,
     Pointer<llama_batch_ext> batch,
     String operation,
-    String version,
-  ) {
+    String version, {
+    bool checkGpuDeviceLoss = false,
+  }) {
     final status = mixedBatch!.process(
       context,
       llama_dart_process_type.LLAMA_DART_PROCESS_TYPE_DECODE.value,
@@ -1692,6 +1862,7 @@ final class LlamaCppObjectCalls {
         'llama_process',
         LlamaInferenceException.new,
         freeOnly: [context],
+        checkGpuDeviceLoss: checkGpuDeviceLoss,
       );
       if (status ==
           llama_dart_process_status
@@ -2866,6 +3037,60 @@ typedef LlamaCppDecisionLabelApi = ({
   int Function(Pointer<llama_model>, int, Pointer<Char>, int) read,
 });
 
+/// Diagnostic for runtimes without native Clef scoring.
+const clefPoolSpanRuntimeRequirement =
+    'Clef decision GGUFs require guarded pool-span exports '
+    '(llamadart-native v1.2.0-8 or later).';
+
+/// Batch-owned span setters and guarded context score copy-out.
+typedef LlamaCppDecisionPoolSpanApi = ({
+  bool Function(Pointer<llama_batch_ext>, int, int) setSpan,
+  bool Function(Pointer<llama_batch_ext>, int, int) setType,
+  int Function(Pointer<llama_context>) maxSpans,
+  int Function(Pointer<llama_context>, int, Pointer<Float>) readScore,
+});
+
+typedef _SetSpanNative = Bool Function(Pointer<llama_batch_ext>, Int32, Int32);
+typedef _MaxSpansNative = Uint32 Function(Pointer<llama_context>);
+typedef _ReadSpanScoreNative =
+    Int32 Function(Pointer<llama_context>, Int32, Pointer<Float>);
+
+@Native<_SetSpanNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_batch_ext_set_pool_span',
+)
+external bool _wrapperSetSpan(
+  Pointer<llama_batch_ext> batch,
+  int row,
+  int span,
+);
+
+@Native<_SetSpanNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_batch_ext_set_pool_span_type',
+)
+external bool _wrapperSetSpanType(
+  Pointer<llama_batch_ext> batch,
+  int span,
+  int type,
+);
+
+@Native<_MaxSpansNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_context_n_spans_max',
+)
+external int _wrapperMaxSpans(Pointer<llama_context> context);
+
+@Native<_ReadSpanScoreNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_get_pool_span_score',
+)
+external int _wrapperReadSpanScore(
+  Pointer<llama_context> context,
+  int span,
+  Pointer<Float> score,
+);
+
 typedef _MixedInitNative =
     Pointer<llama_batch_ext> Function(Pointer<llama_context>);
 typedef _MixedProcessNative =
@@ -2881,6 +3106,7 @@ final class LlamaCppMixedBatchApi {
     this.setOutputRow = llama_batch_ext_set_output_embd,
     this.setLogitsRow,
     this.decisionLabels,
+    this.poolSpans,
     this.getMemory = llama_get_memory,
     this.isCausal = llama_get_causal_attn,
     this.getLogits = llama_get_logits_ith,
@@ -2912,6 +3138,9 @@ final class LlamaCppMixedBatchApi {
 
   /// Optional guarded decision-label count and copy-out.
   final LlamaCppDecisionLabelApi? decisionLabels;
+
+  /// Optional guarded pool-span ABI.
+  final LlamaCppDecisionPoolSpanApi? poolSpans;
 
   /// `llama_get_memory`.
   final llama_memory_t Function(Pointer<llama_context>) getMemory;
@@ -3034,7 +3263,29 @@ final class LlamaCppMixedBatchApi {
       } on ArgumentError {
         decisionLabels = null;
       }
+      LlamaCppDecisionPoolSpanApi? poolSpans;
+      try {
+        poolSpans = (
+          setSpan: resolve('llama_dart_batch_ext_set_pool_span')
+              .cast<NativeFunction<_SetSpanNative>>()
+              .asFunction<bool Function(Pointer<llama_batch_ext>, int, int)>(),
+          setType: resolve('llama_dart_batch_ext_set_pool_span_type')
+              .cast<NativeFunction<_SetSpanNative>>()
+              .asFunction<bool Function(Pointer<llama_batch_ext>, int, int)>(),
+          maxSpans: resolve('llama_dart_context_n_spans_max')
+              .cast<NativeFunction<_MaxSpansNative>>()
+              .asFunction<int Function(Pointer<llama_context>)>(),
+          readScore: resolve('llama_dart_get_pool_span_score')
+              .cast<NativeFunction<_ReadSpanScoreNative>>()
+              .asFunction<
+                int Function(Pointer<llama_context>, int, Pointer<Float>)
+              >(),
+        );
+      } on ArgumentError {
+        poolSpans = null;
+      }
       return LlamaCppMixedBatchApi(
+        poolSpans: poolSpans,
         decisionLabels: decisionLabels,
         setLogitsRow: setLogitsRow,
         init: init,
@@ -3193,6 +3444,34 @@ Pointer<NativeType> _mixedSymbol(
             )
           : Native.addressOf<NativeFunction<_DecisionLabelNative>>(
               llama_dart_model_decision_label,
+            ),
+    'llama_dart_batch_ext_set_pool_span' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_SetSpanNative>>(_wrapperSetSpan)
+          : Native.addressOf<NativeFunction<_SetSpanNative>>(
+              llama_dart_batch_ext_set_pool_span,
+            ),
+    'llama_dart_batch_ext_set_pool_span_type' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_SetSpanNative>>(
+              _wrapperSetSpanType,
+            )
+          : Native.addressOf<NativeFunction<_SetSpanNative>>(
+              llama_dart_batch_ext_set_pool_span_type,
+            ),
+    'llama_dart_context_n_spans_max' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_MaxSpansNative>>(_wrapperMaxSpans)
+          : Native.addressOf<NativeFunction<_MaxSpansNative>>(
+              llama_dart_context_n_spans_max,
+            ),
+    'llama_dart_get_pool_span_score' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_ReadSpanScoreNative>>(
+              _wrapperReadSpanScore,
+            )
+          : Native.addressOf<NativeFunction<_ReadSpanScoreNative>>(
+              llama_dart_get_pool_span_score,
             ),
     'llama_set_embeddings' =>
       Native.addressOf<

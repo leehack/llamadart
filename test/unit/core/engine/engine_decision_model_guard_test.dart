@@ -39,7 +39,7 @@ void main() {
     addTearDown(engine.dispose);
   });
 
-  for (final arch in ['clef', 'clef-omni', 'future-head']) {
+  for (final arch in ['clef', 'clef2', 'clef-omni', 'future-head']) {
     test('$arch refuses zero and one token and accepts two', () async {
       backend.metadata = _clefMetadata(arch);
       await engine.loadModel('fixture.gguf');

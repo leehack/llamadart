@@ -21,7 +21,8 @@ class DecisionModelParams {
   /// CPU threads of the encoder and the head. `0` uses the runtime default.
   final int threads;
 
-  /// Maximum prompt tokens per question for a single-GGUF model.
+  /// Maximum prompt tokens per question for a single-GGUF model, or per
+  /// request for Clef-Flash.
   ///
   /// Null uses 2048. This sets the context, batch and micro-batch sizes.
   final int? maxInputTokens;

@@ -827,6 +827,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     String operation = 'Model loading',
     String assetType = 'model',
     List<ModelSource> companions = const <ModelSource>[],
+    bool ggufDecision = false,
   }) async {
     var companionLocations = const <String>[];
     final source = model.source;
@@ -897,6 +898,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           location,
           modelParams: resolvedParams,
           format: source.format,
+          ggufDecision: ggufDecision,
         );
       }
       _loraLocations.addAll(loraLocations);
@@ -1227,6 +1229,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     String path, {
     ModelParams modelParams = const ModelParams(),
     ModelFormat? format,
+    bool ggufDecision = false,
   }) async {
     _ensureNotReady();
     final modelName = _displayNameForSource(path);
@@ -1260,7 +1263,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         format,
         fromUrl: false,
       );
-      _contextHandle = await backend.contextCreate(_modelHandle!, modelParams);
+      final candidate = backend;
+      _contextHandle = ggufDecision && candidate is BackendDecisionPoolSpans
+          ? await (candidate as BackendDecisionPoolSpans)
+                .createGgufDecisionContext(_modelHandle!, modelParams)
+          : await candidate.contextCreate(_modelHandle!, modelParams);
       _modelChatTemplate = modelParams.chatTemplate;
       _isReady = true;
       _loraLocations.addAll(loraLocations);
@@ -6114,6 +6121,7 @@ Future<(LlamaEngine, List<String>)> loadLlamaEngine(
   String operation = 'Model loading',
   String assetType = 'model',
   List<ModelSource> companions = const <ModelSource>[],
+  bool ggufDecision = false,
 }) async {
   final engine = LlamaEngine(
     backend ?? LlamaBackend(),
@@ -6130,6 +6138,7 @@ Future<(LlamaEngine, List<String>)> loadLlamaEngine(
       operation: operation,
       assetType: assetType,
       companions: companions,
+      ggufDecision: ggufDecision,
     );
     return (engine, locations);
   } catch (_) {
@@ -6413,6 +6422,28 @@ extension LlamaEngineBackendHooks on LlamaEngine {
     final decision = _decisionLogitsBackend();
     return _contextCall(
       () => decision.decisionLogits(_contextHandle!, promptTokens, labelTokens),
+    );
+  }
+
+  /// Evaluates Clef option spans on the currently loaded decision context.
+  Future<Float32List> runDecisionPoolSpanScoresBackend(
+    Int32List promptTokens,
+    Int32List tokenSpans,
+    Int32List spanTypes,
+  ) {
+    final candidate = backend;
+    if (candidate is! BackendDecisionPoolSpans) {
+      throw LlamaUnsupportedException(
+        'The loaded backend does not support Clef decision pool spans.',
+      );
+    }
+    return _contextCall(
+      () => (candidate as BackendDecisionPoolSpans).decisionPoolSpanScores(
+        _contextHandle!,
+        promptTokens,
+        tokenSpans,
+        spanTypes,
+      ),
     );
   }
 

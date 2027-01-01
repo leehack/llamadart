@@ -26,6 +26,30 @@ void main() {
     },
   );
 
+  test('admits Clef-Flash and refuses unqualified Clef architectures', () {
+    for (final arch in ['clef', 'clef2', 'clef-omni']) {
+      DecisionFamily load() => DecisionFamily.fromMetadata({
+        'general.architecture': arch,
+        '$arch.decision.type': 'clef',
+        'tokenizer.chat_template.systemone': '{{ state }}',
+      });
+      if (arch == 'clef') {
+        expect(load().type, 'clef');
+      } else {
+        expect(
+          load,
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              contains('not qualified'),
+            ),
+          ),
+        );
+      }
+    }
+  });
+
   test('reads the optional Nemotron state-end token id', () {
     final family = DecisionFamily.fromMetadata({
       ...meta,

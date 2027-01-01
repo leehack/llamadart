@@ -17,12 +17,27 @@ final class DecisionFamily {
   /// Metadata decision type for NVIDIA Nemotron 3.5 Decision.
   static const nemotronDecision = 'nvidia-nemotron-decision';
 
+  /// Metadata decision type for Clef-Flash.
+  static const clef = 'clef';
+
   /// Supported text decision types.
-  static const supportedTypes = [lfm3D1, vllmD3, pplxDecider, nemotronDecision];
+  static const supportedTypes = [
+    lfm3D1,
+    vllmD3,
+    pplxDecider,
+    nemotronDecision,
+    clef,
+  ];
 
   /// Reads the family and validates the metadata needed by the runner.
   factory DecisionFamily.fromMetadata(Map<String, String> metadata) {
     final architecture = metadata['general.architecture'];
+    if (architecture == 'clef2' || architecture == 'clef-omni') {
+      throw LlamaUnsupportedException(
+        'GGUF architecture "$architecture" is not qualified for DecisionEngine yet. '
+        'Use Clef-Flash (general.architecture=clef).',
+      );
+    }
     final prefix = '$architecture.decision.';
     final type = metadata['${prefix}type'];
     if (type == null || type.isEmpty) {
@@ -31,7 +46,8 @@ final class DecisionFamily {
         'head, use DecisionModel(encoder:, head:).',
       );
     }
-    if (!supportedTypes.contains(type)) {
+    if (!supportedTypes.contains(type) ||
+        (type == clef && architecture != 'clef')) {
       throw LlamaUnsupportedException(
         'Unsupported GGUF decision type "$type". '
         'Supported types: ${supportedTypes.join(', ')}.',
@@ -108,6 +124,11 @@ final class DecisionFamily {
 
   /// Rejects a context whose native attention or memory cannot run this family.
   void checkContext({required bool hasMemory, required bool isCausal}) {
+    if (type == clef && hasMemory) {
+      throw LlamaUnsupportedException(
+        'Clef-Flash requires a memoryless context for joint decision scoring.',
+      );
+    }
     if (type == lfm3D1 && (hasMemory || isCausal)) {
       throw LlamaUnsupportedException(
         'Single-GGUF decision logits require a memoryless, non-causal context.',

@@ -9,6 +9,8 @@ import 'dart:typed_data';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/decision/decision_decoder.dart';
+import 'package:llamadart/src/backends/backend.dart'
+    show BackendDecisionPoolSpans;
 import 'package:llamadart/src/core/decision/decision_engine.dart';
 import 'package:test/test.dart';
 
@@ -1564,6 +1566,79 @@ void main() {
       );
     }
 
+    test('Clef requires the v1.2.0-8 pool-span exports', () async {
+      gguf.metadata
+        ..clear()
+        ..addAll({
+          'general.architecture': 'clef',
+          'clef.decision.type': 'clef',
+          'tokenizer.chat_template.systemone': '{{ state }}',
+        });
+      await expectLater(
+        load(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('v1.2.0-8'),
+          ),
+        ),
+      );
+      expect(gguf.dispatched, isEmpty);
+    });
+
+    test(
+      'Clef dispatches one joint pass per request and preserves answer order',
+      () async {
+        gguf.metadata
+          ..clear()
+          ..addAll({
+            'general.architecture': 'clef',
+            'clef.decision.type': 'clef',
+            'tokenizer.chat_template.systemone':
+                '{{ state }}{{ sep }}{% for q in questions %}'
+                '{{ mark_question }}{{ q.instructions }}{{ sep }}'
+                '{% for o in q.options %}{{ mark_option }}{{ o.key }}{{ sep }}'
+                '{% endfor %}{% endfor %}',
+          });
+        gguf.logitsInfo = const BackendDecisionLogitsInfo(
+          isSupported: true,
+          maxPromptTokens: 256,
+          supportsPoolSpans: true,
+          maxSpans: 1024,
+        );
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        final results = await decisions.systemOneBatch([
+          DecisionRequest(
+            state: 'state',
+            questions: {
+              'rank': DecisionQuestion.choice(
+                'route',
+                criteria: {'z': null, 'a': null},
+              ),
+              'ready': DecisionQuestion.noul('ready'),
+            },
+          ),
+          DecisionRequest(
+            state: 'next',
+            questions: {'ready': DecisionQuestion.noul('ready')},
+          ),
+        ]);
+        expect(gguf.clefPasses.map((pass) => pass.$3), [
+          [2, 4, 4, 1, 4, 4],
+          [1, 4, 4],
+        ]);
+        for (final (i, result) in results.indexed) {
+          expect(result.usage.inputTokens, gguf.clefPasses[i].$1.length);
+        }
+        expect(results.first.answers.keys, ['rank', 'ready']);
+        expect(results.first.choices['rank']!.choice, 'a');
+        expect(results.first.nouls['ready']!.noul, greaterThan(.5));
+        expect(gguf.dispatched, isEmpty);
+      },
+    );
+
     test('Nemotron requires the native v1.2.0-8 label exports', () async {
       configureFamily('nvidia-nemotron-decision');
       await expectLater(
@@ -2611,7 +2686,10 @@ class _DecisionBackend
 }
 
 final class _GgufDecisionBackend extends _DecisionBackend
-    implements BackendDecisionLogits, BackendLiteralTokenization {
+    implements
+        BackendDecisionLogits,
+        BackendDecisionPoolSpans,
+        BackendLiteralTokenization {
   _GgufDecisionBackend(super.fixture);
 
   final metadata = {
@@ -2627,6 +2705,27 @@ final class _GgufDecisionBackend extends _DecisionBackend
     deviceName: 'CPU',
   );
   final dispatched = <(Int32List, Int32List)>[];
+  final clefPasses = <(Int32List, Int32List, Int32List)>[];
+
+  @override
+  Future<int> createGgufDecisionContext(int modelHandle, ModelParams params) =>
+      contextCreate(modelHandle, params);
+
+  @override
+  Future<Float32List> decisionPoolSpanScores(
+    int contextHandle,
+    Int32List prompt,
+    Int32List tokenSpans,
+    Int32List spanTypes,
+  ) async {
+    expect(contextHandle, 100);
+    clefPasses.add((prompt, tokenSpans, spanTypes));
+    return Float32List.fromList([
+      for (final (index, type) in spanTypes.indexed)
+        if (type == 4) -index.toDouble(),
+    ]);
+  }
+
   final prompts = <String>[];
   final literalTexts = <String>[];
   void Function()? onLiteralTokenize;
