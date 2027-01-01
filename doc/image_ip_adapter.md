@@ -152,7 +152,7 @@ stable-diffusion-native `v0.5.0-8`. The Dart output matched the direct C
 reference byte for byte. All runs passed steering, zero-strength parity
 across the three sampler cases, cancellation, reuse and disposal.
 
-| Host and backend | Tested commit | Exact RGB SHA-256 | Default-kernel RGB MAE | Dart scenario time |
+| Host and backend | Tested commit | Exact RGB SHA-256 | Default-kernel RGB MAE | Elapsed run time |
 | --- | --- | --- | ---: | ---: |
 | Linux x64 CPU | `7eb8409b0` | `3f3fe9dcfc37801404daf9f6bcca5dd204c315c04e6bb2533d934fa1b82c24b2` | — | 22 min 16 s |
 | Linux x64 Vulkan, NVIDIA L4, driver 580.196.11 | `8258b21e7` | `db1480b8824c8ca82f41a4e4e89326f8fb3c195b0b6c556a213ca937feec93ed` | 3.115 | 54 s |
@@ -161,4 +161,6 @@ across the three sampler cases, cancellation, reuse and disposal.
 
 CPU generation is slow. Allow around 20 minutes for the full qualification
 scenario on CPU. It took about one minute on each tested Vulkan GPU. The
-Windows Vulkan run recorded zero display-driver resets.
+Linux times include runner setup, and the Linux CPU time also includes the
+C reference render. The Windows Vulkan run recorded zero display-driver
+resets.
