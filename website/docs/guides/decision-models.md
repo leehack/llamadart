@@ -114,8 +114,10 @@ and choice takes at most 255 options. State may be text, JSON or null.
 LFM3 d1 passes JSON instructions to the System One template in their original
 form, preserving Unicode. Scores for JSON instructions can change from
 versions that passed ASCII-escaped text. Null instructions throw
-`LlamaDecisionException`. JSON inputs accept finite numbers only. The GGUF must
-carry the System One template shared by the qualified text checkpoints.
+`LlamaDecisionException`. An instruction object with `"type": "input_audio"`
+throws `LlamaUnsupportedException`. JSON inputs accept finite numbers only.
+The GGUF must carry the System One template shared by the qualified text
+checkpoints.
 
 This path handles text only. WebGPU, LiteRT-LM, unlisted decision families
 (including `lfm3-d1-omni`), and score questions with GGUF score-bias metadata

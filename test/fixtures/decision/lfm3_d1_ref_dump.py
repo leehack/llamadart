@@ -160,6 +160,10 @@ def cases():
         "json_instructions_true": case(TICKET, "refund", "noul", True),
         "json_instructions_false": case(TICKET, "refund", "noul", False),
         "null_instructions": case(TICKET, "refund", "noul", None),
+        "audio_instructions": case(TICKET, "refund", "noul", {"type": "input_audio"}),
+        "json_instructions_numeric_type": case(TICKET, "refund", "noul", {"type": 42}),
+        "json_instructions_nul_value": case("x", "refund", "noul", ["a\u0000"]),
+        "json_instructions_nul_key": case("x", "refund", "noul", {"a\u0000": 1}),
         "long_state": case(
             "The order was placed online and delivered last week. " * 130 + TICKET,
             "route", "choice", "Which team should handle this?",
@@ -230,7 +234,7 @@ def capture(server_binary, model_path, log_path, flags, alias, requests):
             wait_for_server(server, endpoint)
             results = {}
             for name, request in requests.items():
-                expected_status = 400 if name == "null_instructions" else 200
+                expected_status = 400 if name in ("null_instructions", "audio_instructions") else 200
                 try:
                     with urlopen(Request(
                         f"{endpoint}/v1/systemone",

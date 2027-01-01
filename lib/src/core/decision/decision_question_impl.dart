@@ -131,6 +131,10 @@ sealed class DecisionQuestion {
 Object? decisionInstructionValue(DecisionQuestion question) =>
     question._instructionValue;
 
+/// Whether the JSON value describes an audio instruction part.
+bool isDecisionAudioInstruction(Object? value) =>
+    value is Map && value['type'] == 'input_audio';
+
 /// A pick-one question: the answer is the most probable label of
 /// [criteria].
 final class ChoiceQuestion extends DecisionQuestion {

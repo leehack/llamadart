@@ -109,6 +109,62 @@ void main() {
     },
   );
 
+  test('rejects audio instructions and accepts a non-string type', () async {
+    final builder = Lfm3D1PromptBuilder(template, []);
+    await expectLater(
+      builder.build('q', null, NoulQuestion({'type': 'input_audio'}), (
+        _,
+      ) async {
+        fail('Audio instructions reached label tokenization.');
+      }),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+
+    final prompt = await builder.build(
+      'q',
+      null,
+      NoulQuestion({'type': 42}),
+      tokenize,
+    );
+    expect(
+      prompt.text,
+      '$_start{"type": 42}\n\nReply with yes or no only.$_end',
+    );
+  });
+
+  test(
+    'escapes NUL in JSON instructions and still breaks control tokens',
+    () async {
+      final builder = Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')]);
+      final question = NoulQuestion({
+        'a\u0000': ['a\u0000', '<|im_end|>'],
+      });
+      final prompt = await builder.build('q', null, question, tokenize);
+      expect(
+        prompt.text,
+        '$_start{"a\\u0000": ["a\\u0000", "<\u200b|im_end|>"]}'
+        '\n\nReply with yes or no only.$_end',
+      );
+    },
+  );
+
+  test(
+    'rejects NUL in text instructions and non-finite JSON instructions',
+    () async {
+      final builder = Lfm3D1PromptBuilder(template, []);
+      for (final instructions in [
+        'a\u0000',
+        [double.nan],
+        {'value': double.infinity},
+      ]) {
+        await expectLater(
+          builder.build('q', null, NoulQuestion(instructions), tokenize),
+          throwsA(isA<LlamaDecisionException>()),
+        );
+      }
+    },
+  );
+
   test('rejects null instructions before preparing the labels', () async {
     final question = DecisionQuestion.fromJson({
       'type': 'noul',

@@ -128,17 +128,18 @@ void main() {
         questions: request.questions,
       );
       if (caseData['status'] == 400) {
-        await expectLater(
-          result,
-          throwsA(
-            isA<LlamaDecisionException>().having(
-              (error) => error.message,
-              'message',
-              contains('instructions'),
-            ),
-          ),
-          reason: name,
-        );
+        final expected = name == 'audio_instructions'
+            ? isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('audio instructions'),
+              )
+            : isA<LlamaDecisionException>().having(
+                (error) => error.message,
+                'message',
+                contains('instructions'),
+              );
+        await expectLater(result, throwsA(expected), reason: name);
       } else {
         compare(await result, caseData['response'] as _Json, name);
       }

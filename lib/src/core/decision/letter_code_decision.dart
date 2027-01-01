@@ -91,7 +91,7 @@ final class LetterCodePromptBuilder {
         'pplx-decider requires non-null instructions. Supply a question.',
       );
     }
-    if (instructions is Map && instructions['type'] == 'input_audio') {
+    if (isDecisionAudioInstruction(instructions)) {
       throw LlamaUnsupportedException(
         '$type does not support audio instructions. Supply text or JSON.',
       );

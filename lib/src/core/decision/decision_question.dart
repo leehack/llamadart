@@ -1,2 +1,5 @@
 export 'decision_question_impl.dart'
-    hide decisionInstructionValue, validateDecisionJson;
+    hide
+        decisionInstructionValue,
+        isDecisionAudioInstruction,
+        validateDecisionJson;

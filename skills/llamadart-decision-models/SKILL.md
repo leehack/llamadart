@@ -41,9 +41,10 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   platforms are untested. The engine reads one text question per pass,
   including in batch and task APIs. Set `DecisionModelParams.maxInputTokens`
   to change the 2048-token default. Check `decisions.info.family` for the model family.
-  Use finite numbers in JSON state and option descriptions. The GGUF carries
-  its System One template. LFM3 d1 requires the qualified text template,
-  passes the original JSON instructions to it, and rejects null instructions.
+  Use finite numbers in JSON instructions, state and option descriptions.
+  The GGUF carries its System One template. LFM3 d1 requires the qualified
+  text template, passes the original JSON instructions to it, and rejects
+  null instructions and `input_audio` instruction objects.
   vLLM d3 requires non-causal attention and accepts a null state.
   pplx-decider requires non-null state and supports causal and non-causal
   contexts. Both families pass JSON instructions to the GGUF template. An
