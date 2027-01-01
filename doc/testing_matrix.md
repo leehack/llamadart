@@ -2008,12 +2008,18 @@ for required inputs and measured scope.
 
 ### SD 1.5 IP-Adapter
 
-`image-ip-adapter` exercises classic SD 1.5 and CLIP ViT-H/14 on macOS arm64
-CPU or Metal. It checks steering, strength, zero-strength RGB equality
+`image-ip-adapter` accepts `--backend cpu|metal|vulkan`. It exercises classic
+SD 1.5 and CLIP ViT-H/14 on macOS arm64 CPU or Metal and on Linux and Windows
+x64 CPU or Vulkan. It checks steering, strength, zero-strength RGB equality
 across sampler defaults, cancellation and reuse. Supply the matching native
-`orange.ppm` for the seed-7 direct C comparison. See
-[IP-Adapter qualification](image_ip_adapter.md) for the model digests and
-reproduction commands.
+`orange.ppm` for the seed-7 direct C comparison. The Vulkan run also compares
+default kernels against the reference.
+
+Linux x64 passed on CPU and NVIDIA L4 Vulkan. Windows x64 passed on CPU and
+NVIDIA RTX 2080 (8 GB) Vulkan. AMD, Intel and integrated Vulkan GPUs are
+admitted and untested. CPU runs took around 20 minutes and Vulkan runs about
+one minute. See [IP-Adapter qualification](image_ip_adapter.md) for model
+digests, measured parity, driver versions and reproduction commands.
 
 ### Bounded LoRA adapters
 

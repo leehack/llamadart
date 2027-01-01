@@ -4278,40 +4278,82 @@ dev_dependencies:
     );
 
     test(
-      'IP-Adapter qualification routes the model pair and named backend',
+      'IP-Adapter qualification requires four files and routes the named backend',
       () async {
-        const arguments = [
-          '--scenario',
-          'image-ip-adapter',
-          '--model-path',
-          '/sd15.safetensors',
-          '--backend',
-          'metal',
-          '--dry-run',
-        ];
-        const environment = {
-          'LLAMADART_SD15_IP_ADAPTER': '/adapter.safetensors',
-          'LLAMADART_SD15_CLIP_VISION': '/vision.safetensors',
-          'LLAMADART_IP_ADAPTER_NATIVE_RGB': '/orange.ppm',
+        final inputs = Directory.systemTemp.createTempSync('ip-adapter-inputs');
+        addTearDown(() => inputs.deleteSync(recursive: true));
+        String fixture(String name) {
+          final file = File('${inputs.path}/$name');
+          file.writeAsStringSync('');
+          return file.path;
+        }
+
+        final model = fixture('sd15.safetensors');
+        const scenario = ['--scenario', 'image-ip-adapter'];
+        final arguments = [...scenario, '--model-path', model, '--dry-run'];
+        final environment = {
+          'LLAMADART_SD15_IP_ADAPTER': fixture('adapter.safetensors'),
+          'LLAMADART_SD15_CLIP_VISION': fixture('vision.safetensors'),
+          'LLAMADART_IP_ADAPTER_NATIVE_RGB': fixture('orange.ppm'),
         };
-        final missing = await runLocalE2e(
-          arguments,
-          projectRoot: '/repo',
-          environment: const {},
-        );
-        expect(missing.exitCode, 64);
-        expect(missing.stderr, contains('LLAMADART_SD15_CLIP_VISION'));
-        final ready = await runLocalE2e(
-          arguments,
+        Future<LocalE2eResult> run(
+          List<String> args, {
+          Map<String, String>? env,
+        }) => runLocalE2e(
+          args,
           projectRoot: '/repo',
           displayShell: LocalE2eDisplayShell.posix,
-          environment: environment,
+          environment: env ?? environment,
         );
-        expect(ready.exitCode, 0);
-        expect(ready.stdout, contains('test/image_ip_adapter_e2e_test.dart'));
-        expect(ready.stdout, contains('LLAMADART_IP_ADAPTER_DEVICE=metal'));
-        for (final entry in environment.entries) {
-          expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+
+        for (final pathArgs in [
+          <String>[],
+          ['--model-path', '${inputs.path}/missing.safetensors'],
+        ]) {
+          final result = await run([
+            ...scenario,
+            ...pathArgs,
+            '--backend',
+            'cpu',
+          ]);
+          expect(result.exitCode, 64);
+          expect(result.stderr, contains('--model-path'));
+        }
+        for (final key in environment.keys) {
+          final missing = {...environment}..remove(key);
+          final nonexistent = {...environment, key: '${inputs.path}/missing'};
+          for (final env in [missing, nonexistent]) {
+            final result = await run([
+              ...arguments,
+              '--backend',
+              'cpu',
+            ], env: env);
+            expect(result.exitCode, 64, reason: key);
+            expect(result.stderr, contains(key));
+          }
+        }
+        for (final backend in ['cpu', 'metal', 'vulkan', 'auto', 'cuda']) {
+          final result = await run([...arguments, '--backend', backend]);
+          if (backend == 'auto' || backend == 'cuda') {
+            expect(result.exitCode, 64, reason: backend);
+          } else {
+            expect(result.exitCode, 0, reason: backend);
+            expect(
+              result.stdout,
+              contains('test/image_ip_adapter_e2e_test.dart'),
+            );
+            expect(
+              result.stdout,
+              contains('LLAMADART_IP_ADAPTER_DEVICE=$backend'),
+            );
+            for (final entry in {
+              ...environment,
+              'LLAMADART_SD15_MODEL': model,
+            }.entries) {
+              expect(result.stdout, contains(entry.key));
+              expect(result.stdout, contains(File(entry.value).absolute.path));
+            }
+          }
         }
       },
     );

@@ -2390,9 +2390,10 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-ip-adapter',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify classic SD 1.5 IP-Adapter on macOS arm64 CPU or Metal. '
+          'Exercise classic SD 1.5 IP-Adapter on macOS arm64 CPU or Metal, '
+          'or Linux x64 and Windows x64 CPU or Vulkan. '
           'Set LLAMADART_SD15_IP_ADAPTER, LLAMADART_SD15_CLIP_VISION, '
-          'and optionally LLAMADART_IP_ADAPTER_NATIVE_RGB for direct C parity.',
+          'and LLAMADART_IP_ADAPTER_NATIVE_RGB for direct C parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2407,14 +2408,17 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/image_ip_adapter_e2e_test.dart',
           ],
           environment: {
-            'LLAMADART_SD15_MODEL': context.modelPath!,
-            'LLAMADART_SD15_IP_ADAPTER':
-                context.environment['LLAMADART_SD15_IP_ADAPTER']!,
-            'LLAMADART_SD15_CLIP_VISION':
-                context.environment['LLAMADART_SD15_CLIP_VISION']!,
+            'LLAMADART_SD15_MODEL': File(context.modelPath!).absolute.path,
+            'LLAMADART_SD15_IP_ADAPTER': File(
+              context.environment['LLAMADART_SD15_IP_ADAPTER']!,
+            ).absolute.path,
+            'LLAMADART_SD15_CLIP_VISION': File(
+              context.environment['LLAMADART_SD15_CLIP_VISION']!,
+            ).absolute.path,
             'LLAMADART_IP_ADAPTER_DEVICE': context.backend,
-            'LLAMADART_IP_ADAPTER_NATIVE_RGB':
-                ?context.environment['LLAMADART_IP_ADAPTER_NATIVE_RGB'],
+            'LLAMADART_IP_ADAPTER_NATIVE_RGB': File(
+              context.environment['LLAMADART_IP_ADAPTER_NATIVE_RGB']!,
+            ).absolute.path,
           },
           inheritStdio: true,
           description: 'Bounded SD 1.5 IP-Adapter qualification',
@@ -6250,16 +6254,32 @@ Future<LocalE2eResult> runLocalE2e(
   }
   if (scenario.name == 'image-ip-adapter') {
     final env = environment ?? Platform.environment;
-    if (parsed.modelPath == null ||
-        env['LLAMADART_SD15_IP_ADAPTER']?.trim().isNotEmpty != true ||
-        env['LLAMADART_SD15_CLIP_VISION']?.trim().isNotEmpty != true ||
-        !const {'cpu', 'metal'}.contains(parsed.backend)) {
-      return const LocalE2eResult(
+    final files = {
+      '--model-path': parsed.modelPath,
+      for (final key in [
+        'LLAMADART_SD15_IP_ADAPTER',
+        'LLAMADART_SD15_CLIP_VISION',
+        'LLAMADART_IP_ADAPTER_NATIVE_RGB',
+      ])
+        key: env[key],
+    };
+    final missing = [
+      for (final MapEntry(key: name, value: path) in files.entries)
+        if (path == null || path.trim().isEmpty || !File(path).existsSync())
+          name,
+    ];
+    if (missing.isNotEmpty) {
+      return LocalE2eResult(
         64,
         stderr:
-            '--model-path <sd15-checkpoint>, LLAMADART_SD15_IP_ADAPTER, '
-            'LLAMADART_SD15_CLIP_VISION and --backend cpu|metal are required '
-            'for image-ip-adapter; see doc/image_ip_adapter.md.\n',
+            'image-ip-adapter requires existing files for '
+            '${missing.join(', ')}. See doc/image_ip_adapter.md.\n',
+      );
+    }
+    if (!const {'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr: 'image-ip-adapter requires --backend cpu|metal|vulkan.\n',
       );
     }
   }

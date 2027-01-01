@@ -210,30 +210,152 @@ void main() {
       },
     );
 
-    test(
-      'refuses missing program support, other hosts and LoRA before a load',
-      () async {
-        for (final (platform, supported, isMacosX64) in [
-          ('macos', false, false),
-          ('macos', true, true),
-          ('linux', true, false),
-        ]) {
-          driver
-            ..operatingSystem = platform
-            ..isMacosX64 = isMacosX64
-            ..status = _available(
-              'CPU\tHost',
-              supportsIpAdapterProgramV1: supported,
-            );
+    void useHost(
+      String platform,
+      bool x64,
+      String backend, {
+      bool program = true,
+    }) {
+      driver
+        ..operatingSystem = platform
+        ..isMacosX64 = x64 && platform == 'macos'
+        ..isLinuxX64 = x64 && platform == 'linux'
+        ..isWindowsX64 = x64 && platform == 'windows'
+        ..status = _available(
+          '$backend\tHost',
+          supportsIpAdapterProgramV1: program,
+        );
+    }
+
+    for (final (platform, x64, backend) in [
+      ('macos', false, 'CPU'),
+      ('macos', false, 'MTL0'),
+      for (final os in ['linux', 'windows']) ...[
+        (os, true, 'CPU'),
+        (os, true, 'Vulkan0'),
+      ],
+    ]) {
+      test('admits $platform x64=$x64 on $backend', () async {
+        useHost(platform, x64, backend);
+        final engine = await load(
+          model,
+          params: ImageModelParams(
+            device: backend == 'CPU' ? ComputeDevice.cpu : ComputeDevice.gpu,
+          ),
+        );
+        final caps = await engine.capabilities;
+        expect(caps.backendName, backend);
+        expect(caps.supportsIpAdapter, isTrue);
+        expect(driver.started.single.ipAdapterFiles, (
+          adapter: adapter,
+          vision: vision,
+        ));
+      });
+    }
+
+    for (final (platform, x64, backend) in [
+      ('macos', true, 'CPU'),
+      ('macos', false, 'Vulkan0'),
+      ('android', false, 'CPU'),
+      ('ios', false, 'CPU'),
+      for (final os in ['linux', 'windows']) ...[
+        (os, false, 'CPU'),
+        (os, false, 'Vulkan0'),
+        (os, true, 'MTL0'),
+        (os, true, 'OpenCL0'),
+      ],
+    ]) {
+      test(
+        'refuses $platform x64=$x64 on $backend before native load',
+        () async {
+          useHost(platform, x64, backend);
           await expectLater(
-            load(model),
-            throwsA(isA<LlamaUnsupportedException>()),
+            load(
+              model,
+              params: ImageModelParams(
+                device: platform == 'web'
+                    ? ComputeDevice.auto
+                    : backend == 'CPU'
+                    ? ComputeDevice.cpu
+                    : ComputeDevice.gpu,
+              ),
+            ),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('IP-Adapter'),
+              ),
+            ),
           );
+          expect(driver.started, isEmpty);
+        },
+      );
+    }
+
+    test(
+      'refuses IP-Adapter URL sources before starting the Web runtime',
+      () async {
+        useHost('web', false, 'CPU');
+        ModelSource remote(String path) {
+          final source = ModelSource.url(
+            Uri.parse('https://example.test$path'),
+          );
+          downloads.remoteHeaders[source.fileName] = driver.headers[path]!;
+          return source;
         }
-        driver
-          ..operatingSystem = 'macos'
-          ..isMacosX64 = false
-          ..status = _available('CPU\tHost', supportsIpAdapterProgramV1: true);
+
+        await expectLater(
+          load(
+            ImageGenerationModel(
+              remote(_sd15),
+              components: [
+                ImageModelComponent.auto(remote(vision)),
+                ImageModelComponent.auto(remote(adapter)),
+              ],
+            ),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('IP-Adapter'),
+            ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+      },
+    );
+
+    for (final (platform, x64, backend) in [
+      ('macos', false, 'CPU'),
+      ('linux', true, 'Vulkan0'),
+      ('windows', true, 'Vulkan0'),
+    ]) {
+      test('requires the guarded program on $platform $backend', () async {
+        useHost(platform, x64, backend, program: false);
+        await expectLater(
+          load(
+            model,
+            params: ImageModelParams(
+              device: backend == 'CPU' ? ComputeDevice.cpu : ComputeDevice.gpu,
+            ),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('IP-Adapter requires stable-diffusion-native v0.5.0-7'),
+            ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+      });
+    }
+
+    test(
+      'refuses LoRA alongside the IP-Adapter components before load',
+      () async {
         await expectLater(
           load(
             ImageGenerationModel(
