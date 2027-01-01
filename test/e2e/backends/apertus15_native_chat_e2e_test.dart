@@ -58,7 +58,7 @@ void main() {
     );
     final version = await Process.run(binary, ['--version']);
     expect(version.exitCode, 0);
-    expect('${version.stdout}${version.stderr}', contains('7b923e60'));
+    expect('${version.stdout}${version.stderr}', contains('f1abd29b'));
 
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = socket.port;

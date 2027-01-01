@@ -1,19 +1,17 @@
 {
-  "llama_cpp_commit": "7b923e60af99239b876f33c192b736623ab573cf",
+  "llama_cpp_commit": "f1abd29bce8675f9c57a8d970e8a520b37f87b2a",
   "cmake_flags": [
     "-DCMAKE_BUILD_TYPE=Release",
-    "-DBUILD_SHARED_LIBS=OFF",
-    "-DGGML_BACKEND_DL=OFF",
     "-DGGML_NATIVE=OFF",
-    "-DGGML_BLAS=OFF",
-    "-DGGML_CPU_KLEIDIAI=OFF",
-    "-DGGML_ACCELERATE=ON",
     "-DGGML_METAL=ON",
+    "-DGGML_BLAS=OFF",
+    "-DGGML_ACCELERATE=ON",
     "-DGGML_METAL_EMBED_LIBRARY=ON",
     "-DGGML_METAL_USE_BF16=OFF",
-    "-DCMAKE_OSX_ARCHITECTURES=arm64",
-    "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3",
-    "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON"
+    "-DLLAMA_BUILD_TESTS=OFF",
+    "-DLLAMA_BUILD_SERVER=ON",
+    "-DLLAMA_BUILD_COMMIT=f1abd29bce8675f9c57a8d970e8a520b37f87b2a",
+    "-DLLAMA_BUILD_NUMBER=0"
   ],
   "backends": {
     "cpu": {
@@ -619,10 +617,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.5973892826924928,
-                      "shipping": 0.4026107173075072
+                      "billing<|im_end|>": 0.594693366270443,
+                      "shipping": 0.40530663372955705
                     },
-                    "confidence": 0.5973892826924928
+                    "confidence": 0.594693366270443
                   }
                 },
                 "usage": {
@@ -654,7 +652,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.05208392273179968
+                    "noul": 0.05174210153607538
                   }
                 },
                 "usage": {
@@ -720,10 +718,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.0013188113213027934,
-                      "b": 0.9986811886786973
+                      "a": 0.001310357698338704,
+                      "b": 0.9986896423016614
                     },
-                    "confidence": 0.9986811886786973
+                    "confidence": 0.9986896423016614
                   }
                 },
                 "usage": {
@@ -799,41 +797,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "d1-2B-Q4_K_M.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "billing",
-                    "probabilities": {
-                      "billing": 0.9242185717187206,
-                      "shipping": 0.025091186923727204,
-                      "tech": 0.05069024135755236
-                    },
-                    "confidence": 0.9242185717187206
-                  }
-                },
-                "usage": {
-                  "input_tokens": 1355,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -855,7 +818,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.47259078838983665
+                    "noul": 0.35938555253685306
                   }
                 },
                 "usage": {
@@ -912,11 +875,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.35770658170061415
+                    "noul": 0.3227695100763139
                   }
                 },
                 "usage": {
-                  "input_tokens": 50,
+                  "input_tokens": 49,
                   "output_tokens": 0
                 }
               }
@@ -984,7 +947,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.788290922014029
+                    "noul": 0.8575047421837434
                   }
                 },
                 "usage": {
@@ -1008,7 +971,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4316214053234217
+                    "noul": 0.5836469396233827
                   }
                 },
                 "usage": {
@@ -1074,7 +1037,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5043515614297611
+                    "noul": 0.556727362247721
                   }
                 },
                 "usage": {
@@ -1100,11 +1063,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.37399988800767275
+                    "noul": 0.3238686053333248
                   }
                 },
                 "usage": {
-                  "input_tokens": 28,
+                  "input_tokens": 27,
                   "output_tokens": 0
                 }
               }
@@ -1126,11 +1089,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5821663688157116
+                    "noul": 0.43324589391846535
                   }
                 },
                 "usage": {
-                  "input_tokens": 31,
+                  "input_tokens": 30,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "billing",
+                    "probabilities": {
+                      "billing": 0.9242185717187206,
+                      "shipping": 0.025091186923727204,
+                      "tech": 0.05069024135755236
+                    },
+                    "confidence": 0.9242185717187206
+                  }
+                },
+                "usage": {
+                  "input_tokens": 1355,
                   "output_tokens": 0
                 }
               }
@@ -1716,10 +1714,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.6048835313680749,
-                      "shipping": 0.3951164686319251
+                      "billing<|im_end|>": 0.6017287170350536,
+                      "shipping": 0.3982712829649465
                     },
-                    "confidence": 0.6048835313680749
+                    "confidence": 0.6017287170350536
                   }
                 },
                 "usage": {
@@ -1751,7 +1749,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.04866769426810551
+                    "noul": 0.04613955987367964
                   }
                 },
                 "usage": {
@@ -1817,10 +1815,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.0013162751556904963,
-                      "b": 0.9986837248443095
+                      "a": 0.0012774870919314571,
+                      "b": 0.9987225129080686
                     },
-                    "confidence": 0.9986837248443095
+                    "confidence": 0.9987225129080686
                   }
                 },
                 "usage": {
@@ -1896,41 +1894,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "d1-2B-Q4_K_M.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "billing",
-                    "probabilities": {
-                      "billing": 0.9254011231983663,
-                      "shipping": 0.024791742835819898,
-                      "tech": 0.04980713396581383
-                    },
-                    "confidence": 0.9254011231983663
-                  }
-                },
-                "usage": {
-                  "input_tokens": 1355,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -1952,7 +1915,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.455289534989689
+                    "noul": 0.3510150757409026
                   }
                 },
                 "usage": {
@@ -2009,11 +1972,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.35455973965506804
+                    "noul": 0.3120984203578465
                   }
                 },
                 "usage": {
-                  "input_tokens": 50,
+                  "input_tokens": 49,
                   "output_tokens": 0
                 }
               }
@@ -2081,7 +2044,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.799699011048512
+                    "noul": 0.8525618189787312
                   }
                 },
                 "usage": {
@@ -2105,7 +2068,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4555178512671197
+                    "noul": 0.5741626154497074
                   }
                 },
                 "usage": {
@@ -2171,7 +2134,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5310558671495603
+                    "noul": 0.5777787498413691
                   }
                 },
                 "usage": {
@@ -2197,11 +2160,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.3824044366641312
+                    "noul": 0.30876574261230944
                   }
                 },
                 "usage": {
-                  "input_tokens": 28,
+                  "input_tokens": 27,
                   "output_tokens": 0
                 }
               }
@@ -2223,11 +2186,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5731118328310995
+                    "noul": 0.43624133219863714
                   }
                 },
                 "usage": {
-                  "input_tokens": 31,
+                  "input_tokens": 30,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "billing",
+                    "probabilities": {
+                      "billing": 0.9254011231983663,
+                      "shipping": 0.024791742835819898,
+                      "tech": 0.04980713396581383
+                    },
+                    "confidence": 0.9254011231983663
+                  }
+                },
+                "usage": {
+                  "input_tokens": 1355,
                   "output_tokens": 0
                 }
               }
@@ -2813,10 +2811,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.5481555881462953,
-                      "shipping": 0.4518444118537047
+                      "billing<|im_end|>": 0.5473717071924394,
+                      "shipping": 0.4526282928075605
                     },
-                    "confidence": 0.5481555881462953
+                    "confidence": 0.5473717071924394
                   }
                 },
                 "usage": {
@@ -2848,7 +2846,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4656171108785783
+                    "noul": 0.46628713588288584
                   }
                 },
                 "usage": {
@@ -2914,10 +2912,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.4734110075499103,
-                      "b": 0.5265889924500898
+                      "a": 0.4741788704191217,
+                      "b": 0.5258211295808783
                     },
-                    "confidence": 0.5265889924500898
+                    "confidence": 0.5258211295808783
                   }
                 },
                 "usage": {
@@ -2993,41 +2991,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "tech",
-                    "probabilities": {
-                      "billing": 0.3435936036045205,
-                      "shipping": 0.2987261979295907,
-                      "tech": 0.3576801984658887
-                    },
-                    "confidence": 0.3576801984658887
-                  }
-                },
-                "usage": {
-                  "input_tokens": 2696,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -3049,7 +3012,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4699323763357887
+                    "noul": 0.4714736118652319
                   }
                 },
                 "usage": {
@@ -3106,7 +3069,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4650879030249119
+                    "noul": 0.4658606632179105
                   }
                 },
                 "usage": {
@@ -3178,7 +3141,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4644468770049814
+                    "noul": 0.46420496777054837
                   }
                 },
                 "usage": {
@@ -3202,7 +3165,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4630035300760947
+                    "noul": 0.46559080457853524
                   }
                 },
                 "usage": {
@@ -3268,7 +3231,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4650957835331879
+                    "noul": 0.4650290561647978
                   }
                 },
                 "usage": {
@@ -3294,11 +3257,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4709148649268996
+                    "noul": 0.4711704551855208
                   }
                 },
                 "usage": {
-                  "input_tokens": 42,
+                  "input_tokens": 40,
                   "output_tokens": 0
                 }
               }
@@ -3320,11 +3283,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4723497475887505
+                    "noul": 0.4719567475363615
                   }
                 },
                 "usage": {
-                  "input_tokens": 45,
+                  "input_tokens": 43,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "tech",
+                    "probabilities": {
+                      "billing": 0.3435936036045205,
+                      "shipping": 0.2987261979295907,
+                      "tech": 0.3576801984658887
+                    },
+                    "confidence": 0.3576801984658887
+                  }
+                },
+                "usage": {
+                  "input_tokens": 2696,
                   "output_tokens": 0
                 }
               }
@@ -3932,10 +3930,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.5968556089561744,
-                      "shipping": 0.40314439104382566
+                      "billing<|im_end|>": 0.6003260677022315,
+                      "shipping": 0.3996739322977686
                     },
-                    "confidence": 0.5968556089561744
+                    "confidence": 0.6003260677022315
                   }
                 },
                 "usage": {
@@ -3967,7 +3965,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.04786681416592474
+                    "noul": 0.04779497735488581
                   }
                 },
                 "usage": {
@@ -4033,10 +4031,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.001210417993237852,
-                      "b": 0.9987895820067622
+                      "a": 0.0012767899285933335,
+                      "b": 0.9987232100714067
                     },
-                    "confidence": 0.9987895820067622
+                    "confidence": 0.9987232100714067
                   }
                 },
                 "usage": {
@@ -4112,41 +4110,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "d1-2B-Q4_K_M.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "billing",
-                    "probabilities": {
-                      "billing": 0.9206280257133432,
-                      "shipping": 0.026454335253983278,
-                      "tech": 0.052917639032673665
-                    },
-                    "confidence": 0.9206280257133432
-                  }
-                },
-                "usage": {
-                  "input_tokens": 1355,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -4168,7 +4131,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.45300017694626843
+                    "noul": 0.3670106630332527
                   }
                 },
                 "usage": {
@@ -4225,11 +4188,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.36147629698358397
+                    "noul": 0.3173416906635683
                   }
                 },
                 "usage": {
-                  "input_tokens": 50,
+                  "input_tokens": 49,
                   "output_tokens": 0
                 }
               }
@@ -4297,7 +4260,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.800047616805949
+                    "noul": 0.857374604989967
                   }
                 },
                 "usage": {
@@ -4321,7 +4284,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4641068326471627
+                    "noul": 0.5917496270342091
                   }
                 },
                 "usage": {
@@ -4387,7 +4350,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5204914027710312
+                    "noul": 0.5647094727677119
                   }
                 },
                 "usage": {
@@ -4413,11 +4376,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.38246279223821555
+                    "noul": 0.31507459174627767
                   }
                 },
                 "usage": {
-                  "input_tokens": 28,
+                  "input_tokens": 27,
                   "output_tokens": 0
                 }
               }
@@ -4439,11 +4402,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5698298000649697
+                    "noul": 0.43233196208887126
                   }
                 },
                 "usage": {
-                  "input_tokens": 31,
+                  "input_tokens": 30,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "billing",
+                    "probabilities": {
+                      "billing": 0.9206280257133432,
+                      "shipping": 0.026454335253983278,
+                      "tech": 0.052917639032673665
+                    },
+                    "confidence": 0.9206280257133432
+                  }
+                },
+                "usage": {
+                  "input_tokens": 1355,
                   "output_tokens": 0
                 }
               }
@@ -5029,10 +5027,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.5992089947932757,
-                      "shipping": 0.40079100520672434
+                      "billing<|im_end|>": 0.604157626109507,
+                      "shipping": 0.395842373890493
                     },
-                    "confidence": 0.5992089947932757
+                    "confidence": 0.604157626109507
                   }
                 },
                 "usage": {
@@ -5064,7 +5062,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.04650141806295324
+                    "noul": 0.0462769616754007
                   }
                 },
                 "usage": {
@@ -5130,10 +5128,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.0011930447471897945,
-                      "b": 0.9988069552528102
+                      "a": 0.0012530638912377368,
+                      "b": 0.9987469361087622
                     },
-                    "confidence": 0.9988069552528102
+                    "confidence": 0.9987469361087622
                   }
                 },
                 "usage": {
@@ -5209,41 +5207,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "d1-2B-Q4_K_M.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "billing",
-                    "probabilities": {
-                      "billing": 0.9211014206878714,
-                      "shipping": 0.025979433808326693,
-                      "tech": 0.05291914550380189
-                    },
-                    "confidence": 0.9211014206878714
-                  }
-                },
-                "usage": {
-                  "input_tokens": 1355,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -5265,7 +5228,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.44814868437285443
+                    "noul": 0.3626700775634143
                   }
                 },
                 "usage": {
@@ -5322,11 +5285,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.3580543088650473
+                    "noul": 0.3142268415800732
                   }
                 },
                 "usage": {
-                  "input_tokens": 50,
+                  "input_tokens": 49,
                   "output_tokens": 0
                 }
               }
@@ -5394,7 +5357,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.7974826708970452
+                    "noul": 0.8548221695095957
                   }
                 },
                 "usage": {
@@ -5418,7 +5381,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4662289516405061
+                    "noul": 0.5942210484329387
                   }
                 },
                 "usage": {
@@ -5484,7 +5447,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5214171367368193
+                    "noul": 0.5634135055232259
                   }
                 },
                 "usage": {
@@ -5510,11 +5473,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.3831674522357477
+                    "noul": 0.31524419756478644
                   }
                 },
                 "usage": {
-                  "input_tokens": 28,
+                  "input_tokens": 27,
                   "output_tokens": 0
                 }
               }
@@ -5536,11 +5499,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.5716969885151189
+                    "noul": 0.43197621128688496
                   }
                 },
                 "usage": {
-                  "input_tokens": 31,
+                  "input_tokens": 30,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "billing",
+                    "probabilities": {
+                      "billing": 0.9211014206878714,
+                      "shipping": 0.025979433808326693,
+                      "tech": 0.05291914550380189
+                    },
+                    "confidence": 0.9211014206878714
+                  }
+                },
+                "usage": {
+                  "input_tokens": 1355,
                   "output_tokens": 0
                 }
               }
@@ -6126,10 +6124,10 @@
                     "type": "choice",
                     "choice": "billing<|im_end|>",
                     "probabilities": {
-                      "billing<|im_end|>": 0.5481537833421137,
-                      "shipping": 0.4518462166578862
+                      "billing<|im_end|>": 0.5475474716218799,
+                      "shipping": 0.45245252837812006
                     },
-                    "confidence": 0.5481537833421137
+                    "confidence": 0.5475474716218799
                   }
                 },
                 "usage": {
@@ -6161,7 +6159,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4657715841953382
+                    "noul": 0.46606032679040177
                   }
                 },
                 "usage": {
@@ -6227,10 +6225,10 @@
                     "type": "choice",
                     "choice": "b",
                     "probabilities": {
-                      "a": 0.47255779371833045,
-                      "b": 0.5274422062816696
+                      "a": 0.4742115848165716,
+                      "b": 0.5257884151834283
                     },
-                    "confidence": 0.5274422062816696
+                    "confidence": 0.5257884151834283
                   }
                 },
                 "usage": {
@@ -6306,41 +6304,6 @@
                 }
               }
             },
-            "long_state": {
-              "request": {
-                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
-                "questions": {
-                  "route": {
-                    "type": "choice",
-                    "instructions": "Which team should handle this?",
-                    "criteria": {
-                      "billing": "Payments and refunds",
-                      "shipping": "Parcels",
-                      "tech": null
-                    }
-                  }
-                }
-              },
-              "response": {
-                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
-                "answers": {
-                  "route": {
-                    "type": "choice",
-                    "choice": "tech",
-                    "probabilities": {
-                      "billing": 0.34361436907580933,
-                      "shipping": 0.298544543861921,
-                      "tech": 0.35784108706226975
-                    },
-                    "confidence": 0.35784108706226975
-                  }
-                },
-                "usage": {
-                  "input_tokens": 2696,
-                  "output_tokens": 0
-                }
-              }
-            },
             "json_instructions_object": {
               "request": {
                 "state": "I was charged twice for my order last week and nobody has replied.",
@@ -6362,7 +6325,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4698525870406814
+                    "noul": 0.471223173064509
                   }
                 },
                 "usage": {
@@ -6419,7 +6382,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.46463462724456595
+                    "noul": 0.465874170815509
                   }
                 },
                 "usage": {
@@ -6491,7 +6454,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4648422217655805
+                    "noul": 0.4650258463640497
                   }
                 },
                 "usage": {
@@ -6515,7 +6478,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.46331798475957114
+                    "noul": 0.4648084265411009
                   }
                 },
                 "usage": {
@@ -6581,7 +6544,7 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.46486902424402865
+                    "noul": 0.4647980133643204
                   }
                 },
                 "usage": {
@@ -6607,11 +6570,11 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.470922115977339
+                    "noul": 0.47116215708512327
                   }
                 },
                 "usage": {
-                  "input_tokens": 42,
+                  "input_tokens": 40,
                   "output_tokens": 0
                 }
               }
@@ -6633,11 +6596,46 @@
                 "answers": {
                   "refund": {
                     "type": "noul",
-                    "noul": 0.4724411326381568
+                    "noul": 0.4721555924523041
                   }
                 },
                 "usage": {
-                  "input_tokens": 45,
+                  "input_tokens": 43,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "long_state": {
+              "request": {
+                "state": "The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. The order was placed online and delivered last week. I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "route": {
+                    "type": "choice",
+                    "instructions": "Which team should handle this?",
+                    "criteria": {
+                      "billing": "Payments and refunds",
+                      "shipping": "Parcels",
+                      "tech": null
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "route": {
+                    "type": "choice",
+                    "choice": "tech",
+                    "probabilities": {
+                      "billing": 0.34361436907580933,
+                      "shipping": 0.298544543861921,
+                      "tech": 0.35784108706226975
+                    },
+                    "confidence": 0.35784108706226975
+                  }
+                },
+                "usage": {
+                  "input_tokens": 2696,
                   "output_tokens": 0
                 }
               }
@@ -6649,8 +6647,7 @@
   },
   "cross_backend_near_ties": {
     "e968f6575f0d4fad928312d7af15cad90fd365c0": [
-      "score_10",
-      "json_instructions_numeric_type"
+      "score_10"
     ],
     "929bede74eacc1f46df9785207e979717818c639": [
       "score_10"

@@ -260,7 +260,7 @@ and absent runtimes as `NOT INCLUDED`. A failure includes its code and a fix.
 llamadart 0.39.0 native check: Linux 6.14.0 x64, Dart 3.13.1
 Result: 1 of 3 runtimes failed to load.
 
-llama.cpp         OK      v1.2.0-8 expected; backends: cpu, vulkan
+llama.cpp         OK      v1.3.0 expected; backends: cpu, vulkan
 
 LiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0
 

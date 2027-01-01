@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.2.0-8`.
+- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.3.0`.
 
 ## 0.39.0
 

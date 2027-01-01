@@ -5102,6 +5102,17 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             result.stderr,
         )
 
+    def test_v130_sync_rejects_the_previous_upstream_commit(self) -> None:
+        tag = "v1.3.0"
+        reviewed = "f1abd29bce8675f9c57a8d970e8a520b37f87b2a"
+        matching = self.run_sync(tag, "--dry-run", llama_cpp_commit=reviewed)
+        self.assertEqual(matching.returncode, 0, matching.stderr)
+        mismatched = self.run_sync(
+            tag, "--dry-run", llama_cpp_commit="7b923e60af99239b876f33c192b736623ab573cf"
+        )
+        self.assertEqual(mismatched.returncode, 1, mismatched.stderr)
+        self.assertIn(f"must use reviewed upstream commit {reviewed}", mismatched.stderr)
+
     def test_a_pin_move_clears_compatible_tags_and_records_the_companion(
         self,
     ) -> None:

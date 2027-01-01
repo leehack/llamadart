@@ -618,8 +618,12 @@ void main() {
           );
           expect(
             () => service.createContext(model, params, reranking: true),
-            refuses(
-              'Clef models do not support reranking or parallel generation contexts.',
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (e) => e.message,
+                'diagnostic',
+                'Clef models do not support reranking.',
+              ),
             ),
           );
           expect(
@@ -627,9 +631,7 @@ void main() {
               model,
               params.copyWith(maxParallelGenerations: 2),
             ),
-            refuses(
-              'Clef models do not support reranking or parallel generation contexts.',
-            ),
+            refuses('Set maxParallelGenerations: 1 for generation.'),
           );
           expect(recording.contextOutput, hasLength(1));
           expect(recording.decodedTokens, isEmpty);

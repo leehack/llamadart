@@ -152,14 +152,14 @@ interface does not establish backend/model support; read `await engine.capabilit
   `stateSaveBytes` waits for text generation and captures its resulting state.
   `stateLoadBytes` waits and replaces it. Pass exactly the evaluated tokens.
   A mismatch can produce wrong output without an error. Bytes are unencrypted.
-- Before restoring, check model, adapter and projector digests and call
-  `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
-  `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2`, `v1.2.0-3`,
-  and `v1.2.0-5` through `v1.2.0-8` change build identity. `v1.2.0-1` changed the auto fallback V layout.
-  Restore with the saved flash attention mode. On CPU, `FlashAttention.auto`
-  is off with F16 KV and on with quantized K or V. Same-build identities can
-  match even with different auto layouts. Re-evaluate and save new state if
-  identity checks fail or `stateLoadFile` throws `LlamaStateException`.
+- Before restoring, verify model, adapter and projector digests and call
+  `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+`, Web `v0.1.103+`).
+  A compatible old raw session still loads without an error on native or Web.
+  Recreate earlier state on native or Web llama.cpp `v1.3.0`. Native `v1.2.0-2`,
+  `v1.2.0-3` and `v1.2.0-5` through `v1.2.0-8` also changed build identity.
+  `v1.2.0-1` changed the V layout for auto fallback. Restore with the saved flash attention mode.
+  On CPU, `FlashAttention.auto` is off with F16 KV and on with quantized K or V.
+  Auto layouts can differ even when identities match. Recreate state if either check fails.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
   an HTTP(S) URL, or a local path) and pass `params:` (`ModelParams`),
   `download:` (`ModelLoadOptions`) and `onProgress:` to `LlamaEngine.load` or
@@ -214,7 +214,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   options. A `npuMetadataMissing` load adjustment
   can identify older cached bundles that should be refreshed.
   For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.2.0-8`, call
+  `hexagon` sidecar for the exact native bundle, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 matched CPU

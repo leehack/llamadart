@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 import '../../support/suite_system_temp.dart';
 
-const _upstream = '7b923e60af99239b876f33c192b736623ab573cf';
+const _upstream = 'f1abd29bce8675f9c57a8d970e8a520b37f87b2a';
 const _corpus = 'test/fixtures/reranking/cases.json';
 
 void main() {

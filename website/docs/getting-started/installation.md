@@ -160,14 +160,15 @@ hooks:
     llamadart:
       llamadart_native_runtimes: [llama_cpp] # or [litert_lm]
       # Compatibility testing only; omit to use the tested pin.
-      # llamadart_native_tag: v1.2.0-8
+      # llamadart_native_tag: v1.3.0
 ```
 
 An override tag names a `leehack/llamadart-native` release and must be explicit;
 the accepted forms are in
 [Override the llama.cpp release](../platforms/native-build-hooks#override-the-llamacpp-release).
-An override does not regenerate the Dart bindings, so its binary must stay
-ABI-compatible with the default `leehack/llamadart-native@v1.2.0-8` runtime.
+For a published package, use an override that is
+ABI-compatible with the default `leehack/llamadart-native@v1.3.0` runtime.
+Build a local override from the exact llama.cpp source the Dart bindings target.
 Do not point a core before `0.17.1` at native `v0.8.0` or later: its bindings
 give `mtmd_helper_init_opt` 24 bytes, and `v0.8.0` writes past them.
 

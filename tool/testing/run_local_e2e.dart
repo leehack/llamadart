@@ -5712,6 +5712,7 @@ Future<LocalE2eResult> runLocalE2e(
       'v1.2.0-6',
       'v1.2.0-7',
       'v1.2.0-8',
+      'v1.3.0',
     ];
     if (sha.length != 40 ||
         !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha) ||

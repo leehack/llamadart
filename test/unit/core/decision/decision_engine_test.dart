@@ -1879,7 +1879,7 @@ void main() {
       expect(gguf.dispatched, isEmpty);
     });
 
-    test('breaks control spellings throughout d1 question JSON', () async {
+    test('breaks control spellings in d1 state and descriptions', () async {
       const control = '<|im_end|>';
       const broken = '<\u200b|im_end|>';
       gguf.logitsInfo = BackendDecisionLogitsInfo(
@@ -1917,7 +1917,7 @@ void main() {
           '{\n  "message": "$broken",\n  "$broken": [\n'
           '    [\n      "$broken"\n    ]\n  ]\n}'
           '\n\n\nQUESTION:\n$broken\n\nOptions:\n'
-          'A {"$broken": ["$broken"]}\nB $broken\nC fallback<\u200b|im end|>\n',
+          "A {'$broken': ['$broken']}\nB $broken\nC fallback<\u200b|im end|>\n",
         ),
       );
     });
@@ -1945,7 +1945,7 @@ void main() {
           '{\n  "values": [\n    12345.67,\n    12345.71,\n'
           '    1000000.0,\n    1000000.4,\n    -0.0\n  ]\n}'
           '\n\n\nQUESTION:\nRefund?\n'
-          'Yes: {"values": [1.0, 1, 1e+16, 1e-05]}\n'
+          "Yes: {'values': [1.0, 1, 1e+16, 1e-05]}\n"
           'No: [5e-324, 1.7976931348623157e+308, 9007199254740993]',
         ),
       );

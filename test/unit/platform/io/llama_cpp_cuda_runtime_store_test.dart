@@ -884,8 +884,7 @@ void main() {
     expect(cudaRuntimePathTooLong(directory(251), _variant), contains('251'));
   });
 
-  // native-build-hooks.md gives this number.
-  test('takes a cache directory of 177 characters and no longer', () async {
+  test('checkHost uses the pinned cache path limit', () async {
     Future<void> check(int length) {
       final prefix = path.rootPrefix(temporary.path);
       return createCudaRuntimeStoreForTesting(
@@ -896,8 +895,19 @@ void main() {
       ).checkHost(_variant);
     }
 
-    await check(177);
-    await expectLater(check(178), _fails(LlamaCppCudaRuntimeFailure.storage));
+    final limit = longestRoot();
+    final docs = File('website/docs/platforms/native-build-hooks.md');
+    final documented = RegExp(
+      r'(\d+) characters or fewer for the pinned (v[\w.-]+) release',
+    ).firstMatch(docs.readAsStringSync());
+    expect(documented, isNotNull, reason: 'CUDA cache path limit in docs');
+    expect(int.parse(documented![1]!), limit);
+    expect(documented[2], llamaCppTag);
+    await check(limit);
+    await expectLater(
+      check(limit + 1),
+      _fails(LlamaCppCudaRuntimeFailure.storage),
+    );
   });
 
   test('checkHost refuses a cache root under a file', () async {

@@ -110,9 +110,10 @@ be verified with `ModelLoadOptions.sha256`.
 budget per question. Its default is 2048. Prompts that exceed the allocated
 context limit throw `LlamaContextException`. Score takes 2 to 10 levels
 and choice takes at most 255 options. State may be text, JSON or null.
-LFM3 d1 passes JSON instructions to the System One template in their original
-form, preserving Unicode. Scores for JSON instructions can change from
-versions that passed ASCII-escaped text. Null instructions throw
+LFM3 d1 formats non-string instructions and option descriptions as Python
+`str()` text, matching llama.cpp v1.3.0. Structured state keeps JSON formatting.
+Scores for structured instructions and descriptions can change from earlier
+versions. Null instructions throw
 `LlamaDecisionException`. An instruction object with `"type": "input_audio"`
 throws `LlamaUnsupportedException`. JSON inputs accept finite numbers only.
 The GGUF must carry the System One template shared by the qualified text
@@ -126,10 +127,10 @@ GGUFs. `attach` and `capabilitiesFor` apply to encoder-plus-head models.
 A missing System One template or invalid temperature throws
 `LlamaModelException`.
 
-Validated with llamadart-native `v1.2.0-2` on macOS arm64 CPU and Metal,
-using d1-2B Q4_K_M revisions `e968f657` and `929bede7`. The local parity
-scenario compares each backend with the matching llama.cpp v1.2.0
-reference.
+Validated with llamadart-native `v1.3.0` on macOS arm64 CPU and Metal,
+using d1-2B Q4_K_M revisions `e968f657` and `929bede7` and the tiny test
+checkpoint `2d87a92a`. The local parity scenario compares each backend with
+the matching stock llama.cpp v1.3.0 reference.
 
 ## Load vLLM d3 and pplx-decider GGUFs
 
@@ -439,9 +440,9 @@ doubles; Laya rounds its JSON to 4 decimals.
 
 The state is sent as text when it is a `String`, and as JSON text otherwise.
 Instructions can be text or a JSON-like value. Laya reads non-string
-instructions as `json.dumps(value, ensure_ascii=True)` text. LFM3 d1, vLLM d3,
-pplx-decider, Nemotron and Clef templates receive the original JSON value. States,
-criteria, levels and
+instructions as `json.dumps(value, ensure_ascii=True)` text. LFM3 d1 uses
+Python `str()` text. vLLM d3, pplx-decider, Nemotron and Clef templates receive
+the original JSON value. States, criteria, levels and
 descriptions must be JSON-like: `null`, `bool`, `num`, `String`, or a `List`
 or `Map` with `String` keys of such values. A request needs at least one
 question, question ids must be non-empty, and score levels must be non-empty.

@@ -650,6 +650,7 @@ class _SpeculativeApi {
 
     try {
       params.ref.type_names = typeNamesPtr.cast();
+      // Upstream can insert strategies and shift the enum ordinals.
       params.ref.type_mask = 0;
       params.ref.draft_token_max = config.draftTokenMax;
       params.ref.draft_token_min = config.draftTokenMin;

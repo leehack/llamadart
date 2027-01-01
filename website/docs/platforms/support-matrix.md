@@ -379,7 +379,7 @@ accelerators are unavailable.
 | Caller-held browser GGUF files (`WebModelSource`) | Throws `LlamaUnsupportedException` | Blob, File and file handle with matching bridge assets v0.1.106+ and a positive core/worker probe. Ordered shards, projectors and drafts use a separate probe. Verified on Chromium CPU Wasm in direct and worker modes. | Throws `LlamaUnsupportedException` | Throws `LlamaUnsupportedException` |
 | Template-derived thinking-budget end sequences | Thinking-capable Qwen3-Coder XML, K2 Horizon and Ling 3, text-only, with llamadart-native `v1.0.0-4` or newer | Same templates with assets `v0.1.87+` whose core reports `thinkingBudgetMultiEnd` | Bundle-owned single end | No |
 | Strict `responseFormat` | Yes | Yes, without tools | macOS arm64 CPU/GPU, iOS arm64 CPU/GPU (simulator runs; Gemma 4 GPU fails engine creation), Android arm64 CPU/GPU (Galaxy S24 and Pixel 9 Pro runs with Qwen3 and Gemma 4; the GPU through OpenCL), Linux x64 CPU/GPU (NVIDIA L4 over Vulkan, driver 615.71; Qwen3 and Gemma 4), Windows x64 CPU/GPU (NVIDIA L4 over Direct3D 12, GRID driver 596.86; Qwen3 and Gemma 4), Linux arm64 CPU (its GPU is not qualified); every other host, GPU or NPU refused, admitted Qwen3 (canonical text template) or Gemma 4 (bundle template, including renamed bundles identified by model-type metadata) model; the schema subset both GBNF and LLGuidance enforce (nested objects, arrays, `$ref`, `anyOf`, anchored patterns, `uuid`/`date` formats, bounds); thinking with Gemma 4 only; no tools/media/speculation/caller stops | No |
-| Large-vocabulary strict grammar shortlist | Native strict grammars can certify top-k, top-p and min-p candidates across vocabulary sizes (`top_k_p` in v1.1.0-5, legacy `top_k` in v1.1.0-3). The pinned v1.2.0-8 runtime enables the shortlist for triggered tool grammars and extends strict eligibility to min-p alone, top-k through 1023 and adaptive-p after eligible filters. Unavailable exports retain older routes. Greedy and seeded tokens are preserved. Physical Pixel A/B qualification remains open ([#2444](https://github.com/leehack/llamadart/issues/2444)). | No (full-vocabulary grammar) | N/A | N/A |
+| Large-vocabulary strict grammar shortlist | Native strict grammars can certify top-k, top-p and min-p candidates across vocabulary sizes (`top_k_p` in v1.1.0-5, legacy `top_k` in v1.1.0-3). The guarded exports enable the shortlist for triggered tool grammars and extend strict eligibility to min-p alone, top-k through 1023 and adaptive-p after eligible filters. Unavailable exports retain older routes. Greedy and seeded tokens are preserved. Physical Pixel A/B qualification remains open ([#2444](https://github.com/leehack/llamadart/issues/2444)). | No (full-vocabulary grammar) | N/A | N/A |
 | Lazy grammar | Yes | Yes when the loaded bridge reports `lazyGrammar`; otherwise first-token `root` only | No GBNF grammar | No GBNF grammar |
 | Presence penalty | Yes, finite from -100 to 100 | With bridge assets whose `getCompletionCapabilities()` reports `presencePenalty` ([llama-web-bridge#140](https://github.com/leehack/llama-web-bridge/pull/140)); otherwise rejects a non-zero value | Yes, without speculative decoding; counts only tokens of the current send | No: rejects a non-zero value |
 | `frequencyPenalty`, `penaltyLastN`, `logitBias` | Yes. Draft-model samplers apply `logitBias` from llamadart-native `v1.1.1-1`, and every draft strategy stops before a banned token. Token bans with a grammar (including tools and `responseFormat`) or thinking budget throw `LlamaUnsupportedException`. | `logitBias` with bridge assets v0.1.104+ and a positive loaded-core probe. Token bans with a grammar or thinking budget and non-default `frequencyPenalty` or `penaltyLastN` throw `LlamaUnsupportedException`. | Non-default values throw `LlamaUnsupportedException`. | Non-default values throw `LlamaUnsupportedException`. |
@@ -408,7 +408,7 @@ accelerators are unavailable.
 | RoPE scaling type and YaRN overrides | Yes, with the [YaRN extrapolation requirements](../configuration/runtime-parameters#modelparams-essentials) | No: rejects a non-null value | No: rejects a non-null value | No: rejects a non-null value |
 | Exact token prompts | `generateFromTokens` on decoder-only GGUFs, including prefill-only with `maxTokens: 0`; speculative decoding throws `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | FIM / infill completion | `generateInfill` on decoder-only FIM GGUFs (`fim_pre`/`fim_suf`/`fim_mid` and `eot`/`eos`), with optional `extraContext`, `LlamaInfillPattern` and `llama_sampler_init_infill`; speculative decoding, Mirostat, and `GenerationParams.grammar` throw `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
-| Diffusion language model generation | `generateDiffusion` on a diffusion GGUF with a mask token and diffusion ABI 1, included in the default llamadart-native `v1.2.0-8` bundle | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
+| Diffusion language model generation | `generateDiffusion` on a diffusion GGUF with a mask token and diffusion ABI 1 | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Next-token scores | Yes | Yes | No | No |
 | Token prompt scores | `scoreNextTokenFromTokens` on decoder-only GGUFs | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Literal tokenization | `tokenize(parseSpecial: false)` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
@@ -431,7 +431,7 @@ accelerators are unavailable.
 | Projector image-token budget | `imageMinTokens` and `imageMaxTokens` on projector loads, or budget fields on `LlamaModel`, for [dynamic GGUF vision projectors](../guides/multimodal#image-token-budgets) with llamadart-native v1.1.1-4+ | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` |
 | Video | [macOS, Linux and Windows](../guides/multimodal#desktop-video) with a vision projector, llamadart-native v1.2.0-3+ and FFmpeg on PATH | No. Send extracted frames with a vision projector | No. Send extracted frames in chat with a vision-capable bundle | No. Use the WebGPU bridge with a vision projector for extracted frames |
 | Tool-result media | Images with a vision projector and a Hermes-style, Qwen3.5/Qwen3-Coder XML or Gemma 4 template. On macOS CPU and Metal, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image`. With F16 projectors and embedded XML templates, `Qwen3.5-0.8B Q4_K_M` passed seeded history and `Qwen3.5-2B Q4_K_M` passed the handler loop, both with thinking on and off. Qwen3-Coder rendering is covered by upstream prompt fixtures. `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector passed history and handler loops on macOS CPU and Metal in both thinking modes. Audio with an audio projector passed seeded history and handler loops on `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector on macOS CPU and Metal, thinking on and off. Audio in Hermes, Qwen XML and the older interleaved Gemma 4 31B template has prompt-parity evidence. | Images as bytes only, with a vision projector and bridge assets v0.1.75+ reporting `lazyGrammar`. Uses the standard Web media limits. The bridge accepts Hermes-style, Qwen XML and Gemma 4 templates when these checks pass. Only Qwen3-VL Q8_0 with a Hermes-style template has real-model Web qualification. It passed in Chrome 158 on CPU Wasm and WebGPU in direct and worker runtimes, with memory64 and with JS-backed staging on wasm32. Qwen XML and Gemma 4 are unqualified on Web. Audio is unsupported. | No | No |
-| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.2.0-8`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 matched CPU output on Galaxy S24 (SM8650/v75, API 34) with `v1.2.0`. The S25 Ultra (SM8750/v79, API 35) ran with `v1.1.0-6`. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
+| llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.3.0`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 matched CPU output on Galaxy S24 (SM8650/v75, API 34) with `v1.2.0`. The S25 Ultra (SM8750/v79, API 35) ran with `v1.1.0-6`. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
 | llama.cpp OpenVINO NPU (Linux x64, opt-in) | Experimental Intel NPU with `openvino` bundled and `ComputeDevice.npu`. The model-free `probeLlamaCppOpenVino()` reports typed prerequisites. Intel hardware and Windows qualification are pending ([#2554](https://github.com/leehack/llamadart/issues/2554)). | No | N/A | N/A |
 
 A custom backend with a loaded projector can report video through
@@ -521,10 +521,16 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.2.0-8` |
+| llama.cpp native | `leehack/llamadart-native@v1.3.0` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-4` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-8`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
+
+The native llama.cpp bindings require the exact v1.3.0 upstream commit.
+Recreate state saved by any earlier release when upgrading to native v1.3.0
+or Web bridge assets v0.1.118. A compatible old raw session still loads
+without an error on either runtime. Compare the saved identity with
+`stateIdentity()` before restoring it. See [model lifecycle](../guides/model-lifecycle).
 
 Web bridge assets `v0.1.90+` support repeated fetch-backed GGUF loads on a
 threaded Wasm core. Fetch-backed loading is opt-in and requires a model origin
@@ -533,10 +539,10 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.2.0-8` and
+`v1.3.0` and
 `litert-lm-native` tag `v0.21.0-4` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
-architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0-8`
+architecture. Use the matching Apple llama.cpp companion to link the `v1.3.0`
 XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware

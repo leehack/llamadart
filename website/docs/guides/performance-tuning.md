@@ -307,7 +307,7 @@ const generationParams = GenerationParams(
 
 ## Strict grammar sampling
 
-The pinned `llamadart-native v1.2.0-8` runtime checks ranked candidates before
+The pinned `llamadart-native v1.3.0` runtime checks ranked candidates before
 scanning the full vocabulary:
 
 - Greedy requests with typical sampling, XTC, and dynamic temperature disabled
@@ -532,7 +532,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.2.0-8` runtime supports it, including
+`draft-dspark`. The default `v1.3.0` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

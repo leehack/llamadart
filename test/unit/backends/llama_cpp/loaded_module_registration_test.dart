@@ -80,7 +80,7 @@ void main() {
   test('takes the backend API version of the admitted llama.cpp', () {
     expect(
       admittedLlamaCppCommit,
-      '7b923e60af99239b876f33c192b736623ab573cf',
+      'f1abd29bce8675f9c57a8d970e8a520b37f87b2a',
       reason:
           'Read GGML_BACKEND_API_VERSION in ggml/src/ggml-backend-impl.h at '
           'the new commit, update loaded_module_registration.dart and the '

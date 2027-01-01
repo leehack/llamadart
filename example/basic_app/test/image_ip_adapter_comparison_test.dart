@@ -28,7 +28,7 @@ void main() {
     final farControl = Uint8List.fromList([
       for (final value in native) value + 40,
     ]);
-    final drift = Uint8List.fromList([for (final value in native) value + 13]);
+    final drift = Uint8List.fromList([for (final value in native) value + 6]);
     expect(
       () => expectDefaultIpAdapterParity(
         actual: drift,

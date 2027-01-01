@@ -582,9 +582,31 @@ void main() {
       );
     });
 
+    test('reports a Vulkan allocation failure as an inference error', () {
+      const message =
+          'ggml_vulkan: Device memory allocation of size 4096 failed.';
+      final failures = NativeCallFailures(fake.api, isWindows: false);
+      fake.catchException(message);
+
+      expect(
+        () =>
+            failures.throwIfCaught('llama_decode', LlamaInferenceException.new),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (e) => e.details,
+            'details',
+            message,
+          ),
+        ),
+      );
+    });
+
     for (final message in [
       'vk::Queue::submit: ErrorDeviceLost',
       'ggml_vulkan: device lost on Vulkan0',
+      'ggml_vulkan: llamadart: device lost while synchronizing',
+      'ggml_vulkan: llamadart: device lost while waiting for an event',
+      'ggml_vulkan: llamadart: device lost during a buffer copy',
     ]) {
       test('reports $message without a device-loss export', () {
         final failures = NativeCallFailures(fake.api, isWindows: true);

@@ -399,13 +399,13 @@ List<String> findCurrentReleaseNotesDrift(
 }
 
 /// The llama.cpp upstream release tag embedded in the pinned bridge assets.
-const String bridgeLlamaCppTag = 'v1.2.0';
+const String bridgeLlamaCppTag = 'v1.3.0';
 
 /// The exact upstream llama.cpp commit embedded in the pinned bridge assets.
-const String bridgeLlamaCppCommit = '7b923e60af99239b876f33c192b736623ab573cf';
+const String bridgeLlamaCppCommit = 'f1abd29bce8675f9c57a8d970e8a520b37f87b2a';
 
 /// The exact bridge source commit used to build the pinned bridge assets.
-const String bridgeSourceCommit = '0d2a0be42787c9d214d9b9c4c73f53478c40a997';
+const String bridgeSourceCommit = '12768c26c442f3f402a1d79fd62dbb07dab10a9b';
 
 /// Canonical repository identities recorded in the approved manifest.
 const String bridgeAssetsRepository = 'leehack/llama-web-bridge-assets';
@@ -414,16 +414,16 @@ const String bridgeUpstreamRepository = 'ggml-org/llama.cpp';
 const String bridgeNativeRepository = 'leehack/llamadart-native';
 
 /// The native release tag the pinned bridge assets were qualified against.
-const String bridgeNativeReleaseTag = 'v1.2.0';
+const String bridgeNativeReleaseTag = 'v1.3.0';
 
 /// The native pin approved beside the pinned bridge assets.
-const String bridgeApprovedNativePin = 'v1.2.0-8';
+const String bridgeApprovedNativePin = 'v1.3.0';
 
 /// The asset repository release that published the pinned bridge assets.
-const String bridgeAssetsReleaseId = '501124725';
+const String bridgeAssetsReleaseId = '506811411';
 
 /// The asset repository commit the pinned bridge asset tag points at.
-const String bridgeAssetsTagCommit = '2e684ff4d2f295e6c98c86b43b968c97b03f3083';
+const String bridgeAssetsTagCommit = 'd52b509a0f4e9cabf66a9b800cc232763464d94c';
 
 /// SHA-256 hash of the exact approved published manifest.json.
 ///

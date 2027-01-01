@@ -41,8 +41,7 @@ final class Lfm3D1PromptBuilder {
   final List<Uint8List> _spellings;
 
   static Template _compileTemplate(String source) {
-    // The local JSON encoding depends on this template's formatting and
-    // which descriptions it treats as absent.
+    // This template determines state formatting and description fallbacks.
     const supportedDigest =
         'ee5fc62461a9bbbcb8389c57f4cd2cd694ccb0dec19521576bd1419049490d8b';
     if (sha256.convert(utf8.encode(source)).toString() != supportedDigest) {
@@ -105,8 +104,7 @@ final class Lfm3D1PromptBuilder {
     final inputs = {
       'id': _break(id),
       'type': _break(question.type.name),
-      // The template's tojson filter escapes NUL in structured instructions.
-      'instructions': _escape(instructions, allowNul: instructions is! String),
+      'instructions': _formatText(instructions),
       'state': switch (_escape(state)) {
         null => null,
         String text => text,
@@ -175,12 +173,21 @@ final class Lfm3D1PromptBuilder {
   }
 
   String? _descriptionText(Object? value, DecisionQuestionType type) {
-    final escaped = _escape(value);
-    if (type == DecisionQuestionType.choice && _isEmptyChoice(escaped)) {
+    if (value == null ||
+        (type == DecisionQuestionType.choice && _isEmptyChoice(value))) {
       return null;
     }
-    if (type == DecisionQuestionType.noul && escaped == null) return null;
-    return escaped is String ? escaped : pythonJsonDumps(escaped);
+    return _formatText(value);
+  }
+
+  String _formatText(Object? value) {
+    try {
+      // Break controls after quoting, as upstream does. Structured NUL has
+      // already become a literal escape, unlike NUL supplied in plain text.
+      return _break(pythonValueText(value));
+    } on ArgumentError catch (error) {
+      throw LlamaDecisionException('Invalid LFM3 d1 decision text.', error);
+    }
   }
 
   static bool _isEmptyChoice(Object? description) => switch (description) {
@@ -243,12 +250,12 @@ final class Lfm3D1PromptBuilder {
         : tokens.single;
   }
 
-  Object? _escape(Object? value, {bool allowNul = false}) {
+  Object? _escape(Object? value) {
     switch (value) {
       case String text:
-        return _break(text, allowNul: allowNul);
+        return _break(text);
       case List():
-        return [for (final item in value) _escape(item, allowNul: allowNul)];
+        return [for (final item in value) _escape(item)];
       case Map():
         final escaped = <String, Object?>{};
         for (final MapEntry(:key, value: item) in value.entries) {
@@ -257,10 +264,7 @@ final class Lfm3D1PromptBuilder {
               'LFM3 d1 decision JSON requires string keys.',
             );
           }
-          escaped[_break(key, allowNul: allowNul)] = _escape(
-            item,
-            allowNul: allowNul,
-          );
+          escaped[_break(key)] = _escape(item);
         }
         return escaped;
       case null || bool() || int():
@@ -278,8 +282,8 @@ final class Lfm3D1PromptBuilder {
     }
   }
 
-  String _break(String text, {bool allowNul = false}) {
-    if (!allowNul && text.contains('\u0000')) {
+  String _break(String text) {
+    if (text.contains('\u0000')) {
       throw LlamaDecisionException('LFM3 d1 decision text contains U+0000.');
     }
     return d1Break(text, _spellings);

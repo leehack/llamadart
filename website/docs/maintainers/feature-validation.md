@@ -177,7 +177,7 @@ head, and EOT/EOM IDs 68 and 72 for `<|assistant_end|>` and
 `d23af2850029e9df88bb017e06e0c14a0462604588f1dbe4f519cdfac3e260e0`,
 matching the upstream template and the existing Dart fixture.
 
-The test compares the production Dart stream on
+The original test compared the production Dart stream on
 [llamadart-native v1.2.0-2](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-2)
 with stock [llama-server b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368).
 Both use llama.cpp `7b923e60af99239b876f33c192b736623ab573cf`. The macOS
@@ -187,7 +187,7 @@ The paired runs use two decode and batch threads, a 2,048-token context,
 temperature 0, and seed 1. Dart emits the BOS in the rendered prompt.
 The server adds it at tokenization, yielding the same token IDs.
 
-All five cases passed on an M4 Max Mac (64 GiB, macOS 27.2.1 arm64),
+All five v1.2.0 cases passed on an M4 Max Mac (64 GiB, macOS 27.2.1 arm64),
 with CPU execution and again with Metal offload.
 The suite checks visible text and separate reasoning with thinking on and off,
 a streamed legacy tool envelope, both stop tokens, and output-vocabulary
@@ -200,8 +200,9 @@ support. The [pinned bridge assets](../platforms/webgpu-bridge) at the time
 of this check contained the same upstream revision.
 
 Run from the repository root with the pinned SDK, the pinned GGUF and the
-matching `llama-server`. Repeat with `LLAMADART_APERTUS15_BACKEND=metal`
-on an Apple Silicon Mac.
+matching `llama-server` at `f1abd29bce8675f9c57a8d970e8a520b37f87b2a` for
+v1.3.0. Repeat with `LLAMADART_APERTUS15_BACKEND=metal` on an Apple Silicon
+Mac.
 
 ```bash
 LLAMADART_APERTUS15_MODEL=/models/apertus-v1.5-8b-Q4_K_M.gguf \
