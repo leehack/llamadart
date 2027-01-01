@@ -1580,6 +1580,46 @@ void main() {
       expect(gguf.dispatched, isEmpty);
     });
 
+    test(
+      'cancels during Nemotron tokenization before the next segment',
+      () async {
+        configureFamily('nvidia-nemotron-decision');
+        gguf.metadata['tokenizer.chat_template.systemone'] =
+            '<B>{{ decision_content }}<M>';
+        gguf.logitsInfo = const BackendDecisionLogitsInfo(
+          isSupported: true,
+          hasMemory: true,
+          supportsDecisionLabels: true,
+          decisionLabels: ['A', 'B'],
+          maskTokenId: 20,
+          vocabSize: 128,
+          maxPromptTokens: 32,
+          maxTrainContextTokens: 64,
+        );
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        final started = Completer<void>();
+        final resume = Completer<void>();
+        gguf.onPromptTokenize = (text) async {
+          if (text == '<B>') {
+            started.complete();
+            await resume.future;
+          }
+          return text == '<M>' ? [20] : [7];
+        };
+        final task = decisions.systemOneTask(
+          state: 'state',
+          questions: {'q': NoulQuestion('Ready?')},
+        );
+        await started.future;
+        task.cancel();
+        resume.complete();
+        expect((await task.done).state, DecisionCompletionState.cancelled);
+        expect(gguf.prompts, ['<B>']);
+        expect(gguf.dispatched, isEmpty);
+      },
+    );
+
     test('Nemotron rejects more than 512 questions before scoring', () async {
       configureFamily('nvidia-nemotron-decision');
       gguf.logitsInfo = const BackendDecisionLogitsInfo(
@@ -2590,6 +2630,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
   final prompts = <String>[];
   final literalTexts = <String>[];
   void Function()? onLiteralTokenize;
+  Future<List<int>> Function(String)? onPromptTokenize;
   final logitsStarted = Completer<void>();
   Completer<void>? resume;
 
@@ -2620,7 +2661,8 @@ final class _GgufDecisionBackend extends _DecisionBackend
     bool addSpecial = true,
   }) {
     prompts.add(text);
-    return super.tokenize(modelHandle, text, addSpecial: addSpecial);
+    return onPromptTokenize?.call(text) ??
+        super.tokenize(modelHandle, text, addSpecial: addSpecial);
   }
 
   @override

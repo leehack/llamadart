@@ -247,6 +247,10 @@ try {
 }
 ```
 
+The default prompt budget is 2,048 tokens per question. Set
+`DecisionModelParams.maxInputTokens` when loading to change the budget.
+The GGUF's trained context length caps it.
+
 Each request takes up to 512 questions. Choice and score accept between two
 and the GGUF's label count in options or levels. State and instructions can
 contain JSON, including null. Pass null instructions through

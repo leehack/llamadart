@@ -28,11 +28,13 @@ final class NemotronDecisionPromptBuilder {
     this._labelTokens,
     this._maskTokenId,
     this.maxInputTokens,
+    this._limitedByTraining,
     this._controlOrUnknownTokenTexts,
   );
 
   /// Maximum number of tokens that can be evaluated in one decision pass.
   final int maxInputTokens;
+  final bool _limitedByTraining;
   final DecisionFamily _family;
   final Template _template;
   final List<String> _labels;
@@ -95,6 +97,7 @@ final class NemotronDecisionPromptBuilder {
       List.unmodifiable(ids),
       mask,
       maxInputTokens,
+      info.maxTrainContextTokens <= info.maxPromptTokens,
       Map.unmodifiable(info.controlOrUnknownTokenTexts),
     );
   }
@@ -220,9 +223,12 @@ final class NemotronDecisionPromptBuilder {
       );
     }
     if (tokens.length > maxInputTokens) {
+      final limit = _limitedByTraining
+          ? 'This exceeds the model’s trained context length of $maxInputTokens tokens.'
+          : 'The context accepts $maxInputTokens tokens. '
+                'Increase DecisionModelParams.maxInputTokens.';
       throw LlamaContextException(
-        'Nemotron needs ${tokens.length} prompt tokens in one batch; '
-        'the context and model accept $maxInputTokens.',
+        'Nemotron needs ${tokens.length} prompt tokens in one batch. $limit',
       );
     }
     return tokens;

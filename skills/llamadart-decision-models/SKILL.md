@@ -35,9 +35,9 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
 - Load LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 Decision with `DecisionEngine.load(DecisionModel.gguf(source))` on
-  native llama.cpp. Single-GGUF text decisions were validated only on macOS
-  arm64 CPU and Metal. Other native platforms are untested. The engine reads
-  one text question per pass, including in batch
+  native llama.cpp. LFM3 d1, vLLM d3 and pplx-decider were validated on macOS
+  arm64 CPU and Metal. Nemotron was validated on macOS arm64 Metal. The engine
+  reads one text question per pass, including in batch
   and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
   2048-token default. Check `decisions.info.family` for the model family.
   Use finite numbers in JSON state and option descriptions. The GGUF carries

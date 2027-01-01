@@ -1549,7 +1549,13 @@ final class LlamaCppObjectCalls {
               'The decision label size changed while reading it.',
             );
           }
-          return buffer.cast<Utf8>().toDartString(length: length);
+          try {
+            return buffer.cast<Utf8>().toDartString(length: length);
+          } on FormatException {
+            throw LlamaUnsupportedException(
+              'The Nemotron decision GGUF label at index $i is not valid UTF-8.',
+            );
+          }
         }),
       );
     }
@@ -1564,7 +1570,13 @@ final class LlamaCppObjectCalls {
       final attributes = raw_bindings.llama_vocab_get_attr_raw(vocab, token);
       if ((attributes & specialAttributes) == 0) continue;
       final text = llama_vocab_get_text(vocab, token);
-      if (text != nullptr) spellings[token] = text.cast<Utf8>().toDartString();
+      if (text == nullptr) continue;
+      try {
+        spellings[token] = text.cast<Utf8>().toDartString();
+      } on FormatException {
+        // Invalid UTF-8 spellings cannot occur in user text.
+        continue;
+      }
     }
     return (
       labels: labels,

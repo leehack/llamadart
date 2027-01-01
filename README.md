@@ -8,10 +8,10 @@
 
 **Run LLMs on the user's device from Flutter and Dart, with one API.**
 
-`llamadart` runs GGUF models through llama.cpp and `.litertlm` bundles through
+`llamadart` runs GGUF models with llama.cpp and `.litertlm` bundles with
 LiteRT-LM on Android, iOS, macOS, Linux, Windows and the web. Prompts stay on
-the device: there is no inference server and no API key, and native targets
-need no network once the model is downloaded. Web support is experimental.
+device without an inference server or API key. Native targets work offline
+after model download. Web support is experimental.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/leehack/llamadart/main/website/web/img/readme/overview.svg" alt="Your Flutter or Dart app calls one llamadart API. llamadart routes GGUF models to llama.cpp and .litertlm bundles to LiteRT-LM, on Android, iOS, macOS, Linux, Windows and the web." width="720">
