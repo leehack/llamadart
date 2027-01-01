@@ -353,9 +353,10 @@ users.
   2 GB.
 - The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
   llamadart apps. `LlamaCppCudaRuntimeStore(directory: ...)` replaces it. Keep
-  it to 177 characters or fewer: NVIDIA's cublasLt does not load from a DLL
-  path over 250 characters (measured, not documented), and `checkHost()` and
-  `install()` refuse a longer directory before downloading.
+  it to 179 characters or fewer for the pinned v1.3.0 release. The cache path
+  includes the release tag. NVIDIA's cublasLt does not load from a DLL path
+  over 250 characters (measured, not documented). `checkHost()` and
+  `install()` refuse a directory that would exceed this limit before downloading.
 - Cancelled or interrupted downloads resume. `verify()` re-hashes every file.
 - A package upgrade that pins another runtime needs a new `install()`. Remove
   old ones with `list()` and `remove()`, where `isCurrent` is false.
