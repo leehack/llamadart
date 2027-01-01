@@ -202,9 +202,9 @@ final class ScoreQuestion extends DecisionQuestion {
 final class NoulQuestion extends DecisionQuestion {
   /// Creates a yes/no question with optional descriptions of each answer.
   ///
-  /// A `null` or empty-string description uses the template's default text. Throws
-  /// [LlamaDecisionException] when [instructions] or a description is not
-  /// JSON-like.
+  /// A `null` description uses the model family's default text. Nemotron
+  /// preserves an explicit empty string. Throws [LlamaDecisionException]
+  /// when [instructions] or a description is not JSON-like.
   NoulQuestion(Object instructions, {Object? whenTrue, Object? whenFalse})
     : this._(
         _frozenJson(whenTrue, 'whenTrue'),
