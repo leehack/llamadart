@@ -458,9 +458,10 @@ control. Run `example/basic_app/bin/image_controlnet.dart` with local files and 
 Use a full-VAE SD 1.5 checkpoint, a classic SD 1.5 IP-Adapter, and a CLIP
 ViT-H/14 vision encoder. The engine checks the three headers and the
 guarded program in stable-diffusion-native v0.5.0-7 or later. macOS arm64
-CPU and Metal are qualified. The engine also admits Linux and Windows x64
-CPU or Vulkan, with hardware qualification pending. Check
-`supportsIpAdapter` on the loaded engine.
+CPU and Metal, Linux x64 CPU and NVIDIA L4 Vulkan, and Windows x64 CPU and
+NVIDIA RTX 2080 (8 GB) Vulkan are qualified. AMD, Intel and integrated
+Vulkan GPUs are admitted and untested for this recipe. CPU generation is
+slow. Check `supportsIpAdapter` on the loaded engine.
 
 ```dart
 final engine = await ImageGenerationEngine.load(

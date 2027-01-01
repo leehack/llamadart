@@ -24,8 +24,8 @@ IP-Adapter program.
 | Host | Admitted device | Hardware evidence |
 | --- | --- | --- |
 | macOS arm64 | CPU, Metal | CPU and Metal qualified. Metal replayed on v0.5.0-8 |
-| Linux x64 | CPU, Vulkan | Pending CPU and Vulkan qualification |
-| Windows x64 | CPU, Vulkan | Pending CPU and Vulkan qualification |
+| Linux x64 | CPU, Vulkan | CPU and NVIDIA L4 Vulkan qualified on v0.5.0-8 |
+| Windows x64 | CPU, Vulkan | CPU and NVIDIA RTX 2080 (8 GB) Vulkan qualified on v0.5.0-8 |
 | Other native hosts and Web | Refused with `LlamaUnsupportedException` | |
 
 The recipe requires one checkpoint with its embedded full VAE. It refuses
@@ -144,3 +144,21 @@ comparison matched exactly at SHA-256
 Steering, zero-strength parity across all three sampler cases, cancellation
 and reuse also passed. The runtime archive SHA-256 was
 `75a9f9f463a6ea7925722de7505c511b703bb3017c887b6fc91ee35ab4a0f55f`.
+
+### Linux and Windows qualification
+
+All four desktop runs used the pinned model files above and
+stable-diffusion-native `v0.5.0-8`. The Dart output matched the direct C
+reference byte for byte. All runs passed steering, zero-strength parity
+across the three sampler cases, cancellation, reuse and disposal.
+
+| Host and backend | Tested commit | Exact RGB SHA-256 | Default-kernel RGB MAE | Dart scenario time |
+| --- | --- | --- | ---: | ---: |
+| Linux x64 CPU | `7eb8409b0` | `3f3fe9dcfc37801404daf9f6bcca5dd204c315c04e6bb2533d934fa1b82c24b2` | — | 22 min 16 s |
+| Linux x64 Vulkan, NVIDIA L4, driver 580.196.11 | `8258b21e7` | `db1480b8824c8ca82f41a4e4e89326f8fb3c195b0b6c556a213ca937feec93ed` | 3.115 | 54 s |
+| Windows x64 CPU | `7eb8409b0` | `2bbcbd3adfdd9257639143d9284b5ccc1988a94bfc9a641f07d92a58f0dc242c` | — | 19 min 38 s |
+| Windows x64 Vulkan, NVIDIA RTX 2080 (8 GB), driver 621.47 | `8258b21e7` | `19459942a53262a52c0b7ac32b4b33389fcd46677008c0f4d77fdb5e18eb7d5a` | 3.412 | 58 s |
+
+CPU generation is slow. Allow around 20 minutes for the full qualification
+scenario on CPU. It took about one minute on each tested Vulkan GPU. The
+Windows Vulkan run recorded zero display-driver resets.

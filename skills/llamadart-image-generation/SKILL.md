@@ -99,8 +99,8 @@ description: >-
   Its size sets the output size. Strength is finite in [0, 2], default 0.9.
   At 0 a Union request still needs a type. Ordinary requests leave out control.
   A ControlNet compute failure throws `LlamaInferenceException`. From v0.5.0-8, unsupported active ControlNet weights fail generation and leave the engine usable. ControlNet I8 weights still work.
-- Classic SD 1.5 IP-Adapter needs a full-VAE checkpoint, classic adapter, CLIP ViT-H/14 and the v0.5.0-7+ guarded program. macOS arm64 CPU/Metal are qualified. Linux/Windows x64 CPU/Vulkan qualification is pending.
-  Check `supportsIpAdapter`, then pass decoded RGB through `ImageIpAdapterPixels.rgb` and `ImageIpAdapterCondition` in `IpAdapterImageGenerationRequest`.
+- Classic SD 1.5 IP-Adapter needs a full-VAE checkpoint, classic adapter, CLIP ViT-H/14 and the v0.5.0-7+ guarded program. Qualified paths are macOS arm64 CPU/Metal, Linux x64 CPU/NVIDIA L4 Vulkan and Windows x64 CPU/NVIDIA RTX 2080 (8 GB) Vulkan.
+  AMD, Intel and integrated Vulkan GPUs are admitted and untested. CPU generation is slow. Check `supportsIpAdapter` and pass decoded RGB via `ImageIpAdapterPixels.rgb` and `ImageIpAdapterCondition` in `IpAdapterImageGenerationRequest`.
   Reference sides are 1–4096 pixels. Output sides must be multiples of 64. Strength 0–2 defaults to 1. See the [recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ip_adapter.md).
 - For LoRA adapters (`LoraImageGenerationRequest`), see the llamadart-lora skill.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and

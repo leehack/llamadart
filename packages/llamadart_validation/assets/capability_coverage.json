@@ -1129,7 +1129,7 @@
       "exemption": {
         "id": "bounded-image-ip-adapter",
         "issue": "https://github.com/leehack/llamadart/issues/1225",
-        "reason": "The local-only image-ip-adapter scenario exercises classic SD 1.5 with CLIP ViT-H/14 on macOS arm64 CPU and Metal, including native RGB parity, sampler defaults, and cancellation. The scenario also covers candidate Linux and Windows x64 CPU and Vulkan paths, with hardware qualification pending. Unit tests cover header, platform, runtime and input transport refusals. A versioned validation pack has not been defined."
+        "reason": "The local-only image-ip-adapter scenario exercises classic SD 1.5 with CLIP ViT-H/14 on macOS arm64 CPU and Metal, including native RGB parity, sampler defaults, and cancellation. Linux x64 CPU and NVIDIA L4 Vulkan and Windows x64 CPU and NVIDIA RTX 2080 (8 GB) Vulkan passed with v0.5.0-8. AMD, Intel and integrated Vulkan GPUs are admitted and untested. Unit tests cover header, platform, runtime and input transport refusals. A versioned validation pack has not been defined."
       }
     },
     {
