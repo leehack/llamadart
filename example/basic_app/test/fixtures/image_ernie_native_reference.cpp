@@ -16,12 +16,16 @@ using Context = std::unique_ptr<sd_ctx_t, decltype(&sd_dart_exit_free)>;
 using Result = std::unique_ptr<sd_result_t, decltype(&sd_result_free)>;
 
 [[noreturn]] void fail(const char* operation) {
-    std::cerr << operation << ": " << sd_get_last_error() << '\n';
+    const char* error = sd_get_last_error();
+    std::cerr << operation << ": " << (error ? error : "") << '\n';
     std::exit(EXIT_FAILURE);
 }
 
 void check(sd_status_t status, const char* operation) {
-    if (status != SD_STATUS_OK) fail(operation);
+    if (status != SD_STATUS_OK) {
+        std::cerr << "Status " << static_cast<int>(status) << " from " << operation << '\n';
+        fail(operation);
+    }
 }
 
 void timing(const std::string& label, Clock::time_point start) {
@@ -31,21 +35,21 @@ void timing(const std::string& label, Clock::time_point start) {
               << " ms" << std::endl;
 }
 
-Context load(char** argv) {
+Context load(char** argv, const char* backend, bool flash, bool direct) {
     const auto start = Clock::now();
     const Options opt(sd_ctx_opt_create(), sd_opt_free);
     if (!opt) fail("create context options");
     check(sd_opt_set_string(opt.get(), "diffusion_model_path", argv[1]), "diffusion");
     check(sd_opt_set_string(opt.get(), "llm_path", argv[2]), "llm");
     check(sd_opt_set_string(opt.get(), "vae_path", argv[3]), "vae");
-    check(sd_opt_set_string(opt.get(), "backend", "MTL0"), "backend");
+    check(sd_opt_set_string(opt.get(), "backend", backend), "backend");
     check(sd_opt_set_bool(opt.get(), "eager_load", true), "eager_load");
     check(sd_opt_set_bool(opt.get(), "batched_cfg", false), "batched_cfg");
     check(sd_opt_set_bool(opt.get(), "auto_fit", true), "auto_fit");
-    check(sd_opt_set_bool(opt.get(), "diffusion_flash_attn", true), "diffusion_flash_attn");
-    check(sd_opt_set_string(opt.get(), "flash_attn_mode", "off,diffusion=on"), "flash_attn_mode");
-    check(sd_opt_set_bool(opt.get(), "vae_conv_direct", false), "vae_conv_direct");
-    check(sd_opt_set_string(opt.get(), "conv_direct_mode", "off"), "conv_direct_mode");
+    check(sd_opt_set_bool(opt.get(), "diffusion_flash_attn", flash), "diffusion_flash_attn");
+    check(sd_opt_set_string(opt.get(), "flash_attn_mode", flash ? "off,diffusion=on" : "off"), "flash_attn_mode");
+    check(sd_opt_set_bool(opt.get(), "vae_conv_direct", direct), "vae_conv_direct");
+    check(sd_opt_set_string(opt.get(), "conv_direct_mode", direct ? "off,vae=on" : "off"), "conv_direct_mode");
     check(sd_opt_set_int(opt.get(), "n_threads", 2), "threads");
     sd_ctx_t* ctx = nullptr;
     check(sd_dart_ctx_create_v2(opt.get(), &ctx), "load");
@@ -113,25 +117,32 @@ void render(sd_ctx_t* ctx, int side, const std::string& path, bool cancel = fals
         sd_tensor_byte_size(image) != bytes || !sd_tensor_data(image))
         fail("verify interleaved RGB");
     std::ofstream output(path, std::ios::binary);
-    output.write(static_cast<const char*>(sd_tensor_data(image)), bytes);
+    output.write(static_cast<const char*>(sd_tensor_data(image)), static_cast<std::streamsize>(bytes));
     output.close();
     if (!output) fail("write RGB");
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 5) {
-        std::cerr << "Usage: reference DIFFUSION LLM VAE OUTPUT_DIR\n";
+    const std::string backend = argc > 5 ? argv[5] : "MTL0";
+    const std::string flash = argc > 6 ? argv[6] : "on";
+    const std::string direct = argc > 7 ? argv[7] : "off";
+    const std::string max_side = argc > 8 ? argv[8] : "1024";
+    if (argc < 5 || argc > 9 || (flash != "on" && flash != "off") ||
+        (direct != "on" && direct != "off") ||
+        (max_side != "512" && max_side != "1024")) {
+        std::cerr << "Usage: reference DIFFUSION LLM VAE OUTPUT_DIR "
+                     "[BACKEND] [FLASH=on|off] [DIRECT=on|off] [MAX_SIDE=512|1024]\n";
         return EXIT_FAILURE;
     }
     const std::string dir = argv[4];
-    auto ctx = load(argv);
+    auto ctx = load(argv, backend.c_str(), flash == "on", direct == "on");
     render(ctx.get(), 512, dir + "/oracle-fox.rgb");
-    render(ctx.get(), 1024, dir + "/oracle-cat.rgb");
+    if (max_side == "1024") render(ctx.get(), 1024, dir + "/oracle-cat.rgb");
     render(ctx.get(), 512, dir + "/oracle-repeat.rgb");
     render(ctx.get(), 512, "cancel step 1", true);
     render(ctx.get(), 512, dir + "/oracle-reuse.rgb");
     ctx.reset();
-    ctx = load(argv);
+    ctx = load(argv, backend.c_str(), flash == "on", direct == "on");
     render(ctx.get(), 512, dir + "/oracle-reload.rgb");
 }

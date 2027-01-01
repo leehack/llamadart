@@ -4653,90 +4653,192 @@ dev_dependencies:
       );
     });
 
-    group('ERNIE-Image qualification', () {
-      const options = ['--scenario', 'image-ernie', '--dry-run'];
-      const withModel = [...options, '--model-path', '/turbo.gguf'];
-      const required = {
-        'LLAMADART_ERNIE_LLM': '/ministral.gguf',
-        'LLAMADART_ERNIE_VAE': '/vae.safetensors',
-        'LLAMADART_ERNIE_WRONG_LLM': '/smollm2.gguf',
-        'LLAMADART_ERNIE_DEVICE': 'gpu',
-      };
-      const optional = {
-        'LLAMADART_ERNIE_QWEN_LLM': '/qwen.gguf',
-        'LLAMADART_ERNIE_WRONG_VAE': '/flux1-vae.safetensors',
-        'LLAMADART_ERNIE_WRONG_TAESD': '/taesd.safetensors',
-        'LLAMADART_IMAGE_OUTPUT_DIR': '/evidence',
-      };
+    for (final (scenario, suite, componentKeys, nativeDir, references) in [
+      (
+        'image-ernie',
+        'image_ernie_e2e_test.dart',
+        [
+          'LLAMADART_ERNIE_LLM',
+          'LLAMADART_ERNIE_VAE',
+          'LLAMADART_ERNIE_WRONG_LLM',
+        ],
+        'LLAMADART_ERNIE_NATIVE_DIR',
+        ['oracle-fox', 'oracle-cat'],
+      ),
+      (
+        'image-flux2-klein-reference-editing',
+        'image_flux2_klein_reference_e2e_test.dart',
+        ['LLAMADART_FLUX2_KLEIN_LLM', 'LLAMADART_FLUX2_KLEIN_VAE'],
+        'LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR',
+        ['oracle-one', 'oracle-two', 'circle-bar', 'red', 'blue'],
+      ),
+    ]) {
+      test(
+        '$scenario checks Vulkan parity inputs and preserves Metal launch',
+        () async {
+          final inputs = await Directory.systemTemp.createTemp(
+            'image-recipe-runner-',
+          );
+          addTearDown(() => inputs.delete(recursive: true));
+          final model = await File('${inputs.path}/model.gguf').create();
+          final files = {
+            for (final key in componentKeys)
+              key: (await File('${inputs.path}/$key').create()).path,
+          };
+          for (final reference in references) {
+            await File('${inputs.path}/$reference.rgb').create();
+          }
+          final ernie = scenario == 'image-ernie';
+          final vulkan = {...files, nativeDir: inputs.path};
+          final metal = {
+            ...files,
+            if (ernie)
+              'LLAMADART_ERNIE_DEVICE': 'gpu'
+            else
+              'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE': inputs.path,
+          };
+          if (!ernie) {
+            await File(
+              '${inputs.path}/lib/libstable-diffusion.dylib',
+            ).create(recursive: true);
+            await File(
+              '${inputs.path}/include/stable-diffusion.h',
+            ).create(recursive: true);
+            await File(
+              '${inputs.path}/include/sd_dart_wrapper.h',
+            ).create(recursive: true);
+          }
 
-      test('requires Turbo, all companions and the Metal device', () async {
-        const pathError =
-            '--model-path <ERNIE-Image-Turbo transformer> is required';
-        for (final (args, env, message) in [
-          (options, required, pathError),
-          ([...options, '--model-path', ' '], required, pathError),
-          for (final name in required.keys.where(
-            (name) => !name.endsWith('_DEVICE'),
-          )) ...[
-            (withModel, {...required}..remove(name), '$name is required'),
-            (withModel, {...required, name: ' '}, '$name is required'),
-          ],
-          (
-            withModel,
-            {...required}..remove('LLAMADART_ERNIE_DEVICE'),
-            'LLAMADART_ERNIE_DEVICE=gpu is required',
-          ),
-          (
-            withModel,
-            {...required, 'LLAMADART_ERNIE_DEVICE': 'cpu'},
-            'LLAMADART_ERNIE_DEVICE=gpu is required',
-          ),
-          for (final name in optional.keys)
-            (withModel, {...required, name: ' '}, '$name must not be blank'),
-        ]) {
-          final result = await runLocalE2e(
-            args,
-            projectRoot: '/repo',
+          Future<LocalE2eResult> run(
+            Map<String, String> env, {
+            String? backend,
+            String? modelPath,
+          }) => runLocalE2e(
+            [
+              '--scenario',
+              scenario,
+              '--dry-run',
+              '--model-path',
+              modelPath ?? model.path,
+              if (backend != null) ...['--backend', backend],
+            ],
+            projectRoot: inputs.path,
+            displayShell: LocalE2eDisplayShell.posix,
             environment: env,
           );
-          expect(result.exitCode, 64);
-          expect(result.stderr, contains('$message for image-ernie.'));
-        }
-      });
 
-      test(
-        'forwards all model paths and chooses the output directory',
-        () async {
-          for (final extra in [const <String, String>{}, optional]) {
-            final env = {...required, ...extra};
-            final result = await runLocalE2e(
-              withModel,
-              projectRoot: '/repo',
-              environment: env,
-              displayShell: LocalE2eDisplayShell.posix,
-            );
-            expect(result.exitCode, 0, reason: result.stderr);
-            expect(result.stdout, contains('test/image_generation_smoke.yaml'));
-            expect(
-              result.stdout,
-              contains('-t local-only test/image_ernie_e2e_test.dart'),
-            );
-            expect(
-              result.stdout,
-              contains('LLAMADART_ERNIE_DIFFUSION=/turbo.gguf'),
-            );
-            for (final entry in env.entries) {
-              expect(result.stdout, contains('${entry.key}=${entry.value}'));
+          for (final backend in ['cpu', 'cuda', 'auto']) {
+            final result = await run(vulkan, backend: backend);
+            expect(result.exitCode, 64, reason: backend);
+            expect(result.stderr, contains('--backend metal|vulkan'));
+          }
+          for (final key in vulkan.keys) {
+            for (final env in [
+              {...vulkan}..remove(key),
+              {...vulkan, key: '${inputs.path}/missing'},
+            ]) {
+              final result = await run(env, backend: 'vulkan');
+              expect(result.exitCode, 64, reason: key);
+              expect(result.stderr, contains(key));
             }
-            if (extra.isEmpty) {
-              expect(
-                result.stdout,
-                contains('LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-ernie'),
-              );
+          }
+          final missingModel = await run(
+            vulkan,
+            backend: 'vulkan',
+            modelPath: '${inputs.path}/missing.gguf',
+          );
+          expect(missingModel.exitCode, 64);
+          expect(missingModel.stderr, contains('--model-path'));
+
+          for (final reference in references) {
+            final file = File('${inputs.path}/$reference.rgb');
+            await file.delete();
+            final missing = await run(vulkan, backend: 'vulkan');
+            expect(missing.exitCode, 64);
+            expect(missing.stderr, contains('$reference.rgb'));
+            if (ernie) {
+              final fallback = await run({
+                ...vulkan,
+                'LLAMADART_ERNIE_SKIP_1024': '1',
+              }, backend: 'vulkan');
+              expect(fallback.exitCode, reference == 'oracle-cat' ? 0 : 64);
+            }
+            await file.create();
+          }
+
+          for (final (env, backend) in [
+            (vulkan, 'vulkan'),
+            (metal, 'metal'),
+            (metal, null),
+          ]) {
+            final result = await run(env, backend: backend);
+            expect(result.exitCode, 0, reason: result.stderr);
+            expect(result.stdout, contains('test/$suite'));
+            expect(result.stdout, contains(model.path));
+            final deviceKey = ernie
+                ? 'LLAMADART_ERNIE_DEVICE'
+                : 'LLAMADART_FLUX2_KLEIN_REFERENCE_DEVICE';
+            expect(result.stdout, contains('$deviceKey=${backend ?? 'metal'}'));
+          }
+
+          if (ernie) {
+            for (final (env, backend) in [
+              ({...metal, 'LLAMADART_ERNIE_SKIP_1024': '1'}, 'metal'),
+              ({...vulkan, 'LLAMADART_ERNIE_SKIP_1024': 'yes'}, 'vulkan'),
+            ]) {
+              final result = await run(env, backend: backend);
+              expect(result.exitCode, 64);
+              expect(result.stderr, contains('LLAMADART_ERNIE_SKIP_1024'));
             }
           }
         },
       );
+    }
+
+    test('Klein timing cannot bypass the Vulkan parity scenario', () async {
+      final inputs = await Directory.systemTemp.createTemp('klein-timing-');
+      addTearDown(() => inputs.delete(recursive: true));
+      final model = await File('${inputs.path}/klein.gguf').create();
+      final llm = await File('${inputs.path}/encoder.gguf').create();
+      final vae = await File('${inputs.path}/vae.safetensors').create();
+      final environment = {
+        'LLAMADART_FLUX2_KLEIN_LLM': llm.path,
+        'LLAMADART_FLUX2_KLEIN_VAE': vae.path,
+        'LLAMADART_FLUX2_KLEIN_TIMING_1024': '1',
+      };
+      Future<LocalE2eResult> run(String scenario, String backend) =>
+          runLocalE2e(
+            [
+              '--scenario',
+              scenario,
+              '--backend',
+              backend,
+              '--model-path',
+              model.path,
+              '--dry-run',
+            ],
+            projectRoot: inputs.path,
+            displayShell: LocalE2eDisplayShell.posix,
+            environment: environment,
+          );
+      final parity = await run('image-flux2-klein-reference-editing', 'vulkan');
+      expect(parity.exitCode, 64);
+      expect(
+        parity.stderr,
+        contains('LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR'),
+      );
+      final timing = await run(
+        'image-flux2-klein-reference-1024-timing',
+        'vulkan',
+      );
+      expect(timing.exitCode, 0, reason: timing.stderr);
+      expect(timing.stdout, contains('1024 Vulkan timing'));
+      final metal = await run(
+        'image-flux2-klein-reference-1024-timing',
+        'metal',
+      );
+      expect(metal.exitCode, 64);
+      expect(metal.stderr, contains('requires --backend vulkan'));
     });
 
     group('Qwen Image 2.1 qualification', () {
@@ -4977,65 +5079,6 @@ dev_dependencies:
             );
             expect(launch, contains('LLAMADART_IMAGE_OUTPUT_DIR=$outputDir'));
           }
-        }
-      },
-    );
-
-    test(
-      'FLUX.2 klein reference editing requires its weights and oracle bundle',
-      () async {
-        const scenario = [
-          '--scenario',
-          'image-flux2-klein-reference-editing',
-          '--dry-run',
-        ];
-        const model = [...scenario, '--model-path', '/distilled.gguf'];
-        const environment = {
-          'LLAMADART_FLUX2_KLEIN_LLM': '/encoder.gguf',
-          'LLAMADART_FLUX2_KLEIN_VAE': '/vae.safetensors',
-          'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE': '/oracle-bundle',
-        };
-        for (final (arguments, env) in [
-          (scenario, environment),
-          for (final name in environment.keys)
-            (model, {...environment, name: ' '}),
-        ]) {
-          final result = await runLocalE2e(
-            arguments,
-            projectRoot: '/repo',
-            environment: env,
-          );
-          expect(result.exitCode, 64);
-          expect(
-            result.stderr,
-            contains('image-flux2-klein-reference-editing'),
-          );
-          expect(result.stderr, contains('--model-path'));
-          for (final name in environment.keys) {
-            expect(result.stderr, contains(name));
-          }
-        }
-        final result = await runLocalE2e(
-          model,
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-          environment: environment,
-        );
-        expect(result.exitCode, 0, reason: result.stderr);
-        final command = result.stdout
-            .split('\n')
-            .singleWhere(
-              (line) => line.contains(
-                'test/image_flux2_klein_reference_e2e_test.dart',
-              ),
-            );
-        expect(command, contains('test/image_generation_smoke.yaml'));
-        expect(
-          command,
-          contains('LLAMADART_FLUX2_KLEIN_MODEL=/distilled.gguf'),
-        );
-        for (final MapEntry(:key, :value) in environment.entries) {
-          expect(command, contains('$key=$value'));
         }
       },
     );

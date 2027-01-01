@@ -1205,16 +1205,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'ERNIE-Image-Turbo Q4_K_M text-to-image on macOS arm64 Metal: '
-        '512×512 and 1024×1024 direct-C RGB parity, automatic roles, '
+        'ERNIE-Image-Turbo Q4_K_M on macOS arm64 Metal and Linux/Windows x64 Vulkan: '
+        '512×512 and 1024×1024 direct-C RGB parity, Vulkan regular attention, '
         'repeat, cancellation, reuse, reload and typed refusals',
     command:
         'LLAMADART_ERNIE_LLM=<ministral.gguf> LLAMADART_ERNIE_VAE=<flux2-vae.safetensors> '
-        'LLAMADART_ERNIE_WRONG_LLM=<smollm2.gguf> LLAMADART_ERNIE_DEVICE=gpu '
-        'dart run tool/testing/run_local_e2e.dart --scenario image-ernie --model-path <turbo.gguf>',
+        'LLAMADART_ERNIE_WRONG_LLM=<smollm2.gguf> '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-ernie --model-path <turbo.gguf> --backend metal',
     useWhen:
         'ERNIE-Image conditioning, decoder validation, size alignment or '
-        'stable-diffusion-native changes affecting the recipe. See doc/image_ernie.md.',
+        'stable-diffusion-native changes affecting the recipe. See doc/image_ernie.md '
+        'for --backend vulkan, LLAMADART_ERNIE_NATIVE_DIR and the 8 GiB OOM check.',
   ),
   TestMatrixRow(
     id: 'image-qwen-turbo',
@@ -1258,17 +1259,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'FLUX.2 klein distilled 4B on macOS arm64 Metal: direct C RGB parity, '
-        'multi-reference composition and order, four-reference limit, '
+        'FLUX.2 klein distilled 4B on macOS arm64 Metal and Linux/Windows x64 Vulkan: '
+        'direct C RGB parity, Vulkan regular attention, composition and order, four-reference limit, '
         'determinism, cancellation and reuse, reload and typed refusals',
     command:
         'LLAMADART_FLUX2_KLEIN_LLM=<qwen3-4b.gguf> '
         'LLAMADART_FLUX2_KLEIN_VAE=<flux2-vae.safetensors> '
         'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE=<macos-arm64-bundle> '
         'dart run tool/testing/run_local_e2e.dart --scenario image-flux2-klein-reference-editing '
-        '--model-path <distilled.gguf>',
+        '--model-path <distilled.gguf> --backend metal',
     useWhen:
-        'FLUX.2 klein reference admission, order, request validation or native transport changes.',
+        'FLUX.2 klein reference admission, order, request validation or native transport changes. '
+        'See doc/image_reference_editing.md for --backend vulkan and LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR.',
   ),
   TestMatrixRow(
     id: 'image-reference-editing',

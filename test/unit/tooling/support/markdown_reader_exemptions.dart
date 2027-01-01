@@ -121,9 +121,9 @@ const Map<String, String> _ciToolFiles = {
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @abdd1367',
-  'tool/testing/run_local_e2e.dart': '.md @9d319aba',
+  'tool/testing/run_local_e2e.dart': '.md @a6257406',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @d072ae4f',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @f58b9fc6',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
   'tool/testing/validation/bundle.dart':
       'git archive | glob | listSync @80c627a2',

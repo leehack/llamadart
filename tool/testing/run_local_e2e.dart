@@ -741,8 +741,33 @@ const _flux2KleinComponentVariables = [
 const _flux2KleinReferenceVariables = [
   'LLAMADART_FLUX2_KLEIN_LLM',
   'LLAMADART_FLUX2_KLEIN_VAE',
-  'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE',
 ];
+
+const _ernieOracleDir = 'LLAMADART_ERNIE_NATIVE_DIR';
+const _kleinOracleDir = 'LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR';
+const _kleinOracleBundle = 'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE';
+const _ernieSkip1024 = 'LLAMADART_ERNIE_SKIP_1024';
+const _kleinReferenceScenario = 'image-flux2-klein-reference-editing';
+const _kleinTimingScenario = 'image-flux2-klein-reference-1024-timing';
+
+List<String> _missingRecipeFiles(Map<String, String?> files) => [
+  for (final MapEntry(key: name, value: path) in files.entries)
+    if (path == null || path.trim().isEmpty || !File(path).existsSync()) name,
+];
+
+Map<String, String?> _recipeFilesInDirectory(
+  Map<String, String> environment,
+  String key,
+  List<String> names,
+) {
+  final path = environment[key];
+  return {
+    for (final name in names)
+      '$key/$name': path == null || path.trim().isEmpty
+          ? null
+          : p.join(path, name),
+  };
+}
 
 const _flux2KleinOptionalVariables = [
   'LLAMADART_FLUX2_KLEIN_OTHER_LLM',
@@ -2580,7 +2605,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-ernie',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify ERNIE-Image-Turbo Q4_K_M text-to-image on macOS arm64 Metal. '
+          'Check ERNIE-Image-Turbo Q4_K_M text-to-image with --backend metal|vulkan. '
           '--model-path is the transformer. See doc/image_ernie.md for the '
           'pinned files and negative probes.',
       requiresDevice: false,
@@ -2599,16 +2624,25 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/image_ernie_e2e_test.dart',
           ],
           environment: {
-            'LLAMADART_ERNIE_DIFFUSION': context.modelPath!,
-            'LLAMADART_ERNIE_DEVICE':
-                context.environment['LLAMADART_ERNIE_DEVICE']!,
+            'LLAMADART_ERNIE_DIFFUSION': File(context.modelPath!).absolute.path,
+            'LLAMADART_ERNIE_DEVICE': context.backendProvided
+                ? context.backend
+                : 'metal',
             for (final name in _ernieComponentVariables)
-              name: context.environment[name]!,
+              name: File(context.environment[name]!).absolute.path,
             for (final name in _ernieOptionalVariables)
-              name: ?context.environment[name],
-            'LLAMADART_IMAGE_OUTPUT_DIR':
-                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
-                '${context.projectRoot}/build/image-ernie',
+              if (context.environment[name] case final path?)
+                name: File(path).absolute.path,
+            if (context.backend == 'vulkan') ...{
+              _ernieOracleDir: Directory(
+                context.environment[_ernieOracleDir]!,
+              ).absolute.path,
+              _ernieSkip1024: context.environment[_ernieSkip1024] ?? '0',
+            },
+            'LLAMADART_IMAGE_OUTPUT_DIR': Directory(
+              context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                  '${context.projectRoot}/build/image-ernie',
+            ).absolute.path,
           },
           description: 'ERNIE-Image-Turbo text-to-image qualification',
           inheritStdio: true,
@@ -2736,37 +2770,63 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ),
       ],
     ),
-    LocalE2eScenario(
-      name: 'image-flux2-klein-reference-editing',
-      group: LocalE2eScenarioGroup.dartLocalOnly,
-      description:
-          'Qualify 1 to 4 FLUX.2 klein 4B references on macOS arm64 Metal '
-          'against the published native runtime. See doc/image_reference_editing.md.',
-      requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: '${context.projectRoot}/example/basic_app',
-          executable: 'dart',
-          arguments: const [
-            'test',
-            '--configuration',
-            'test/image_generation_smoke.yaml',
-            '-r',
-            'expanded',
-            '-t',
-            'local-only',
-            'test/image_flux2_klein_reference_e2e_test.dart',
-          ],
-          environment: {
-            'LLAMADART_FLUX2_KLEIN_MODEL': context.modelPath!,
-            for (final name in _flux2KleinReferenceVariables)
-              name: context.environment[name]!,
-          },
-          description: 'FLUX.2 klein reference editing and native RGB parity',
-          inheritStdio: true,
-        ),
-      ],
-    ),
+    for (final timing in [false, true])
+      LocalE2eScenario(
+        name: timing ? _kleinTimingScenario : _kleinReferenceScenario,
+        group: LocalE2eScenarioGroup.dartLocalOnly,
+        description: timing
+            ? 'Time one 1024×1024 FLUX.2 klein reference on Linux x64 Vulkan.'
+            : 'Check 1 to 4 FLUX.2 klein 4B references with --backend metal|vulkan '
+                  'against the published native runtime. See doc/image_reference_editing.md.',
+        requiresDevice: false,
+        stepsBuilder: (context) => [
+          LocalE2eCommandStep(
+            workingDirectory: '${context.projectRoot}/example/basic_app',
+            executable: 'dart',
+            arguments: [
+              'test',
+              '--configuration',
+              'test/image_generation_smoke.yaml',
+              '-r',
+              'expanded',
+              '-t',
+              'local-only',
+              '--name',
+              timing
+                  ? r'^FLUX[.]2 klein 1024 Vulkan timing$'
+                  : '^FLUX.2 klein 4B reference editing',
+              'test/image_flux2_klein_reference_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_FLUX2_KLEIN_MODEL': File(
+                context.modelPath!,
+              ).absolute.path,
+              'LLAMADART_FLUX2_KLEIN_REFERENCE_DEVICE': context.backendProvided
+                  ? context.backend
+                  : 'metal',
+              for (final name in _flux2KleinReferenceVariables)
+                name: File(context.environment[name]!).absolute.path,
+              if (context.backend != 'vulkan')
+                _kleinOracleBundle: Directory(
+                  context.environment[_kleinOracleBundle]!,
+                ).absolute.path,
+              if (context.backend == 'vulkan' && !timing)
+                _kleinOracleDir: Directory(
+                  context.environment[_kleinOracleDir]!,
+                ).absolute.path,
+              'LLAMADART_FLUX2_KLEIN_TIMING_1024': timing ? '1' : '0',
+              'LLAMADART_IMAGE_OUTPUT_DIR': Directory(
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                    '${context.projectRoot}/build/${timing ? _kleinTimingScenario : _kleinReferenceScenario}',
+              ).absolute.path,
+            },
+            description: timing
+                ? 'FLUX.2 klein one-reference Vulkan timing'
+                : 'FLUX.2 klein reference editing and native RGB parity',
+            inheritStdio: true,
+          ),
+        ],
+      ),
     LocalE2eScenario(
       name: 'image-reference-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
@@ -6393,37 +6453,50 @@ Future<LocalE2eResult> runLocalE2e(
   }
   if (scenario.name == 'image-ernie') {
     final env = environment ?? Platform.environment;
-    if (parsed.modelPath?.trim().isNotEmpty != true) {
+    final vulkan = parsed.backendProvided && parsed.backend == 'vulkan';
+    if (parsed.backendProvided
+        ? !const {'metal', 'vulkan'}.contains(parsed.backend)
+        : env['LLAMADART_ERNIE_DEVICE'] != 'gpu') {
       return const LocalE2eResult(
         64,
         stderr:
-            '--model-path <ERNIE-Image-Turbo transformer> is required for image-ernie.\n',
+            'image-ernie requires --backend metal|vulkan. '
+            'Legacy Metal runs can set LLAMADART_ERNIE_DEVICE=gpu.\n',
       );
     }
-    for (final name in _ernieComponentVariables) {
-      if (env[name]?.trim().isNotEmpty != true) {
-        return LocalE2eResult(
-          64,
-          stderr: '$name is required for image-ernie.\n',
-        );
-      }
-    }
-    if (env['LLAMADART_ERNIE_DEVICE'] != 'gpu') {
+    final skip = env[_ernieSkip1024] ?? '0';
+    if (!const {'0', '1'}.contains(skip) || (skip == '1' && !vulkan)) {
       return const LocalE2eResult(
         64,
-        stderr: 'LLAMADART_ERNIE_DEVICE=gpu is required for image-ernie.\n',
+        stderr:
+            'LLAMADART_ERNIE_SKIP_1024=1 requires Vulkan and confirms a 1024 OOM.\n',
       );
     }
-    for (final name in [
-      ..._ernieOptionalVariables,
-      'LLAMADART_IMAGE_OUTPUT_DIR',
-    ]) {
-      if (env[name]?.trim().isEmpty == true) {
-        return LocalE2eResult(
-          64,
-          stderr: '$name must not be blank for image-ernie.\n',
-        );
-      }
+    final missing = _missingRecipeFiles({
+      '--model-path': parsed.modelPath,
+      for (final name in _ernieComponentVariables) name: env[name],
+      for (final name in _ernieOptionalVariables)
+        if (env.containsKey(name)) name: env[name],
+      if (vulkan)
+        ..._recipeFilesInDirectory(env, _ernieOracleDir, [
+          'oracle-fox.rgb',
+          if (skip != '1') 'oracle-cat.rgb',
+        ]),
+    });
+    if (missing.isNotEmpty) {
+      return LocalE2eResult(
+        64,
+        stderr:
+            'image-ernie requires existing files for ${missing.join(', ')}. '
+            'See doc/image_ernie.md.\n',
+      );
+    }
+    if (env['LLAMADART_IMAGE_OUTPUT_DIR']?.trim().isEmpty == true) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'LLAMADART_IMAGE_OUTPUT_DIR must not be blank for image-ernie.\n',
+      );
     }
   }
   if (scenario.name == 'image-qwen-turbo') {
@@ -6503,19 +6576,57 @@ Future<LocalE2eResult> runLocalE2e(
       );
     }
   }
-  if (scenario.name == 'image-flux2-klein-reference-editing') {
+  if (scenario.name == _kleinReferenceScenario ||
+      scenario.name == _kleinTimingScenario) {
+    final timing = scenario.name == _kleinTimingScenario;
     final env = environment ?? Platform.environment;
-    if (parsed.modelPath == null ||
-        _flux2KleinReferenceVariables.any(
-          (name) => env[name]?.trim().isNotEmpty != true,
-        )) {
+    final vulkan = parsed.backendProvided && parsed.backend == 'vulkan';
+    if (parsed.backendProvided &&
+        !const {'metal', 'vulkan'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'image-flux2-klein-reference-editing requires --backend metal|vulkan.\n',
+      );
+    }
+    if (timing && !vulkan) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'image-flux2-klein-reference-1024-timing requires --backend vulkan.\n',
+      );
+    }
+    final missing = _missingRecipeFiles({
+      '--model-path': parsed.modelPath,
+      for (final name in _flux2KleinReferenceVariables) name: env[name],
+      if (vulkan && !timing)
+        ..._recipeFilesInDirectory(env, _kleinOracleDir, [
+          'circle-bar.rgb',
+          'red.rgb',
+          'blue.rgb',
+          'oracle-one.rgb',
+          'oracle-two.rgb',
+        ]),
+      if (!vulkan)
+        ..._recipeFilesInDirectory(env, _kleinOracleBundle, [
+          'include/stable-diffusion.h',
+          'include/sd_dart_wrapper.h',
+          'lib/libstable-diffusion.dylib',
+        ]),
+    });
+    if (missing.isNotEmpty) {
       return LocalE2eResult(
         64,
         stderr:
-            '--model-path <FLUX.2 klein 4B distilled transformer> and '
-            '${_flux2KleinReferenceVariables.join(', ')} are required for '
-            'image-flux2-klein-reference-editing. '
-            'See doc/image_reference_editing.md.\n',
+            '${scenario.name} requires existing files for '
+            '${missing.join(', ')}. See doc/image_reference_editing.md.\n',
+      );
+    }
+    if (env['LLAMADART_IMAGE_OUTPUT_DIR']?.trim().isEmpty == true) {
+      return LocalE2eResult(
+        64,
+        stderr:
+            'LLAMADART_IMAGE_OUTPUT_DIR must not be blank for ${scenario.name}.\n',
       );
     }
   }
