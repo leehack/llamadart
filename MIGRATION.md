@@ -2,6 +2,14 @@
 
 This document covers the major breaking upgrade paths.
 
+## llama.cpp v1.3.0 runtime upgrade
+
+- Recreate native prompt-cache state saved with llamadart-native `v1.2.0-8`.
+  Compare the saved `LlamaStateIdentity` with `await engine.stateIdentity()`
+  before calling `stateLoadFile` or `stateLoadBytes`. Both builds use session
+  version 11, and raw sessions carry no build identity. On a mismatch,
+  evaluate the original prompt again and save the new state and identity.
+
 ## `0.38.x` -> `0.39.0`: Apple companions, saved state, and runtime behavior
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

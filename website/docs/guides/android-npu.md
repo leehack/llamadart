@@ -369,7 +369,7 @@ CPU-compatible bundle as a fallback. [Tensor crash investigation][tensor-crash].
 
 ## Qualcomm Hexagon HTP for GGUF (Android arm64)
 
-The pinned `llamadart-native v1.2.0-8` release publishes an experimental
+The matching `llamadart-native` bundle provides an experimental
 Qualcomm Hexagon HTP (`HTP0`) sidecar for Android arm64. Both build-time
 `hexagon` and runtime `ComputeDevice.npu` are explicit opt-ins.
 `ComputeDevice.auto` excludes HTP. A contract 2 runtime override that lists no

@@ -205,8 +205,9 @@ void main() {
     assets['legacy'] = await _constructor(legacyDir);
     print(
       'WEB_RERANK_PROVENANCE ${jsonEncode({
-        'oracle_bridge_commit': reference['bridge_commit'],
-        'oracle_llama_cpp_commit': reference['llama_cpp_commit'],
+        'oracles': {
+          for (final id in _modelIds) id: {'bridge_commit': models[id]['oracle_llama_cpp_commit'] == null ? reference['bridge_commit'] : null, 'llama_cpp_commit': models[id]['oracle_llama_cpp_commit'] ?? reference['llama_cpp_commit']},
+        },
         'chrome': window.navigator.userAgent,
         'candidate_facade_sha256': await _sha256(candidateDir.resolve('llama_webgpu_bridge.js')),
         'candidate_worker_sha256': await _sha256(candidateDir.resolve('llama_webgpu_bridge_worker.js')),

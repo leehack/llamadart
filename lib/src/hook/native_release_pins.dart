@@ -344,10 +344,10 @@ const stableDiffusionBundleSpecs = <StableDiffusionBundleSpec>[
 /// other runtime is: a mismatched runtime reads and writes by-value structs at
 /// the wrong offsets, so there is deliberately no override.
 const String admittedLlamaCppCommit =
-    '7b923e60af99239b876f33c192b736623ab573cf';
+    'f1abd29bce8675f9c57a8d970e8a520b37f87b2a';
 
 /// The llama.cpp release [admittedLlamaCppCommit] is tagged as.
-const String admittedLlamaCppRelease = 'v1.2.0';
+const String admittedLlamaCppRelease = 'v1.3.0';
 
 const String _identityPrefix = 'llamadart-native-build/1;';
 const String _commitKey = ';llama.cpp=';

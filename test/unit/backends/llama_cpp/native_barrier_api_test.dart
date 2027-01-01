@@ -585,6 +585,9 @@ void main() {
     for (final message in [
       'vk::Queue::submit: ErrorDeviceLost',
       'ggml_vulkan: device lost on Vulkan0',
+      'ggml_vulkan: llamadart: device lost while synchronizing',
+      'ggml_vulkan: llamadart: device lost while waiting for an event',
+      'ggml_vulkan: llamadart: device lost during a buffer copy',
     ]) {
       test('reports $message without a device-loss export', () {
         final failures = NativeCallFailures(fake.api, isWindows: true);

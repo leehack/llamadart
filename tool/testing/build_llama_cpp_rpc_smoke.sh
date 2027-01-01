@@ -3,7 +3,7 @@ set -euo pipefail
 
 rpc_source_dir="${1:?Set LLAMADART_LLAMA_CPP_SRC to the pinned llama.cpp checkout}"
 rpc_build_dir="${2:?Pass the RPC build directory}"
-rpc_source_commit=7b923e60af99239b876f33c192b736623ab573cf
+rpc_source_commit=f1abd29bce8675f9c57a8d970e8a520b37f87b2a
 
 if [[ "$(git -C "$rpc_source_dir" rev-parse HEAD)" != "$rpc_source_commit" ]] ||
    [[ -n "$(git -C "$rpc_source_dir" status --porcelain --untracked-files=no)" ]]; then

@@ -66,6 +66,7 @@ LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS = {
     "v1.1.0": "171527522610996f5f0acf12334e185156ca8f44",
     "v1.1.1": "1579b02545274244eb159d204218d8dfab37baf0",
     "v1.2.0": "7b923e60af99239b876f33c192b736623ab573cf",
+    "v1.3.0": "f1abd29bce8675f9c57a8d970e8a520b37f87b2a",
 }
 # Contract 2 adds backend sidecar archives (`module: backend-*`), extracted
 # over a core bundle only when that backend is selected.

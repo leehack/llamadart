@@ -75,6 +75,10 @@ before engine creation without it.
 ## Pinned assets
 
 Default pinned tag in the example is `v0.1.117`.
+
+For the v0.1.118 update, llama.cpp v1.3.0 changes Qwen3 tokenization of
+literal ` </s>`. The Web reranking regression corpus uses an updated F32
+oracle for Qwen3. See [Web reranking](testing_matrix.md#web-reranking).
 Vendor the pinned assets into the chat app with:
 
 ```bash

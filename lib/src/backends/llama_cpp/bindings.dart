@@ -8648,6 +8648,9 @@ external int llama_model_n_embd(ffi.Pointer<llama_model> model);
 external int llama_model_n_embd_inp(ffi.Pointer<llama_model> model);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
+external int llama_model_n_embd_nextn(ffi.Pointer<llama_model> model);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
 external int llama_model_n_embd_out(ffi.Pointer<llama_model> model);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
@@ -9782,6 +9785,9 @@ external int mtmd_batch_add_chunk(
   ffi.Pointer<mtmd_input_chunk> chunk,
 );
 
+@ffi.Native<ffi.Void Function(ffi.Pointer<mtmd_batch>)>()
+external void mtmd_batch_clear(ffi.Pointer<mtmd_batch> batch);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<mtmd_batch>)>()
 external int mtmd_batch_encode(ffi.Pointer<mtmd_batch> batch);
 
@@ -9801,6 +9807,27 @@ external ffi.Pointer<ffi.Float> mtmd_batch_get_output_embd(
 
 @ffi.Native<ffi.Pointer<mtmd_batch> Function(ffi.Pointer<mtmd_context>)>()
 external ffi.Pointer<mtmd_batch> mtmd_batch_init(ffi.Pointer<mtmd_context> ctx);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<mtmd_batch>,
+    ffi.Pointer<mtmd_input_chunk>,
+    ffi.Pointer<llama_batch_ext>,
+    llama_seq_id,
+    llama_pos,
+    ffi.Int32,
+    ffi.Int32,
+  )
+>()
+external int mtmd_batch_transfer_output(
+  ffi.Pointer<mtmd_batch> batch,
+  ffi.Pointer<mtmd_input_chunk> chunk,
+  ffi.Pointer<llama_batch_ext> dst,
+  int seq_id,
+  int pos,
+  int offset,
+  int n_tokens,
+);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<mtmd_bitmap>)>()
 external void mtmd_bitmap_free(ffi.Pointer<mtmd_bitmap> bitmap);
@@ -10118,6 +10145,33 @@ external mtmd_helper_bitmap_wrapper mtmd_helper_bitmap_init_from_file(
   ffi.Pointer<ffi.Char> fname,
   bool placeholder,
   mtmd_helper_init_opt opt,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<mtmd_context>,
+    ffi.Pointer<llama_context>,
+    ffi.Pointer<mtmd_input_chunk>,
+    ffi.Pointer<mtmd_batch>,
+    llama_pos,
+    llama_seq_id,
+    ffi.Int32,
+    ffi.Pointer<llama_pos>,
+    mtmd_helper_post_decode_range_callback,
+    ffi.Pointer<ffi.Void>,
+  )
+>()
+external int mtmd_helper_decode_batch_chunk(
+  ffi.Pointer<mtmd_context> ctx,
+  ffi.Pointer<llama_context> lctx,
+  ffi.Pointer<mtmd_input_chunk> chunk,
+  ffi.Pointer<mtmd_batch> batch,
+  int n_past,
+  int seq_id,
+  int n_batch,
+  ffi.Pointer<llama_pos> new_n_past,
+  mtmd_helper_post_decode_range_callback callback,
+  ffi.Pointer<ffi.Void> user_data,
 );
 
 @ffi.Native<
@@ -12449,11 +12503,22 @@ final class llama_context_params extends ffi.Struct {
   ggml_type get type_v => ggml_type.fromValue(type_vAsInt);
   set type_v(ggml_type value) => type_vAsInt = value.value;
 
+  @ffi.UnsignedInt()
+  external int type_actAsInt;
+
+  ggml_type get type_act => ggml_type.fromValue(type_actAsInt);
+  set type_act(ggml_type value) => type_actAsInt = value.value;
+
   @ffi.Size()
   external int moe_cache_size;
 
   @ffi.Float()
   external double moe_cache_cpu_share;
+
+  @ffi.Size()
+  external int moe_cache_host_size;
+
+  external ffi.Pointer<ffi.Char> kv_offload_dir;
 
   external ggml_abort_callback abort_callback;
 
@@ -12511,8 +12576,11 @@ final class llama_context_params extends ffi.Struct {
     required ffi.Pointer<ffi.Void> cb_eval_user_data,
     required ggml_type type_k,
     required ggml_type type_v,
+    required ggml_type type_act,
     required int moe_cache_size,
     required double moe_cache_cpu_share,
+    required int moe_cache_host_size,
+    required ffi.Pointer<ffi.Char> kv_offload_dir,
     required ggml_abort_callback abort_callback,
     required ffi.Pointer<ffi.Void> abort_callback_data,
     required bool embeddings,
@@ -12550,8 +12618,11 @@ final class llama_context_params extends ffi.Struct {
     ..ref.cb_eval_user_data = cb_eval_user_data
     ..ref.type_k = type_k
     ..ref.type_v = type_v
+    ..ref.type_act = type_act
     ..ref.moe_cache_size = moe_cache_size
     ..ref.moe_cache_cpu_share = moe_cache_cpu_share
+    ..ref.moe_cache_host_size = moe_cache_host_size
+    ..ref.kv_offload_dir = kv_offload_dir
     ..ref.abort_callback = abort_callback
     ..ref.abort_callback_data = abort_callback_data
     ..ref.embeddings = embeddings
@@ -14410,6 +14481,29 @@ final class llama_model_params extends ffi.Struct {
     ..ref.load_mtp = load_mtp;
 }
 
+final class llama_model_probe_data extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  @ffi.UnsignedInt()
+  external int typeAsInt;
+
+  ggml_type get type => ggml_type.fromValue(typeAsInt);
+  set type(ggml_type value) => typeAsInt = value.value;
+
+  @ffi.Double()
+  external double dkl;
+
+  static ffi.Pointer<llama_model_probe_data> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Char> name,
+    required ggml_type type,
+    required double dkl,
+  }) => $allocator<llama_model_probe_data>()
+    ..ref.name = name
+    ..ref.type = type
+    ..ref.dkl = dkl;
+}
+
 final class llama_model_quantize_params extends ffi.Struct {
   @ffi.Int32()
   external int nthread;
@@ -14485,6 +14579,8 @@ final class llama_model_quantize_params extends ffi.Struct {
 
   external ffi.Pointer<ffi.Void> abort_callback_data;
 
+  external ffi.Pointer<llama_model_probe_data> dkl_probes;
+
   static ffi.Pointer<llama_model_quantize_params> $allocate(
     ffi.Allocator $allocator, {
     required int nthread,
@@ -14511,6 +14607,7 @@ final class llama_model_quantize_params extends ffi.Struct {
     required ffi.Pointer<ffi.UnsignedInt> target_exclude,
     required ggml_abort_callback abort_callback,
     required ffi.Pointer<ffi.Void> abort_callback_data,
+    required ffi.Pointer<llama_model_probe_data> dkl_probes,
   }) => $allocator<llama_model_quantize_params>()
     ..ref.nthread = nthread
     ..ref.ftype = ftype
@@ -14535,7 +14632,8 @@ final class llama_model_quantize_params extends ffi.Struct {
     ..ref.state_file = state_file
     ..ref.target_exclude = target_exclude
     ..ref.abort_callback = abort_callback
-    ..ref.abort_callback_data = abort_callback_data;
+    ..ref.abort_callback_data = abort_callback_data
+    ..ref.dkl_probes = dkl_probes;
 }
 
 typedef llama_model_set_tensor_data_t =
@@ -15947,6 +16045,18 @@ typedef Dartmtmd_helper_post_decode_callbackFunction =
       ffi.Pointer<mtmd_helper_embd_batch> batch,
       ffi.Pointer<ffi.Void> user_data,
     );
+typedef mtmd_helper_post_decode_range_callback =
+    ffi.Pointer<
+      ffi.NativeFunction<mtmd_helper_post_decode_range_callbackFunction>
+    >;
+typedef mtmd_helper_post_decode_range_callbackFunction =
+    ffi.Int32 Function(
+      ffi.Int32 offset,
+      ffi.Int32 n_tokens,
+      ffi.Pointer<ffi.Void> user_data,
+    );
+typedef Dartmtmd_helper_post_decode_range_callbackFunction =
+    int Function(int offset, int n_tokens, ffi.Pointer<ffi.Void> user_data);
 
 final class mtmd_helper_resampler extends ffi.Opaque {}
 
@@ -16279,7 +16389,8 @@ enum mtmd_video_template {
   MTMD_VIDEO_TEMPLATE_DEFAULT(0),
   MTMD_VIDEO_TEMPLATE_LFM3(1),
   MTMD_VIDEO_TEMPLATE_LFM3_OMNI(2),
-  MTMD_VIDEO_TEMPLATE_QWEN3VL(3);
+  MTMD_VIDEO_TEMPLATE_QWEN3VL(3),
+  MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER(4);
 
   final int value;
   const mtmd_video_template(this.value);
@@ -16289,6 +16400,7 @@ enum mtmd_video_template {
     1 => MTMD_VIDEO_TEMPLATE_LFM3,
     2 => MTMD_VIDEO_TEMPLATE_LFM3_OMNI,
     3 => MTMD_VIDEO_TEMPLATE_QWEN3VL,
+    4 => MTMD_VIDEO_TEMPLATE_MUSE_GLIMMER,
     _ => throw ArgumentError('Unknown value for mtmd_video_template: $value'),
   };
 }

@@ -249,6 +249,55 @@ void main() {
     ngramSizeM: 4,
     ngramMinHits: 1,
   );
+  for (final (label, speculation) in [
+    ('serial', null),
+    ('speculative', ngram),
+  ]) {
+    test(
+      '$label generation reports a Vulkan failure during the decode wait',
+      () async {
+        start();
+        final cancel = calloc<Int8>();
+        addTearDown(() => calloc.free(cancel));
+        var decodes = 0;
+        const message =
+            'ggml_vulkan: llamadart: device lost while synchronizing';
+        recorder.decodeStatus = (_, _) {
+          if (++decodes != 2) return null;
+          barrier.catchException(message);
+          return llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
+        };
+        final bytes = <int>[];
+        final limits = <BackendGenerationLimit>[];
+        await expectLater(
+          service
+              .generate(
+                context,
+                'ab',
+                _greedy.copyWith(speculativeDecodingConfig: speculation),
+                cancel.address,
+                onLimit: limits.add,
+              )
+              .forEach(bytes.addAll),
+          throwsA(
+            isA<LlamaGpuDeviceLostException>().having(
+              (error) => error.details,
+              'details',
+              message,
+            ),
+          ),
+        );
+        expect(decodes, 2);
+        expect(bytes, isNotEmpty);
+        expect(limits, isEmpty);
+        expect(
+          service.getAsrTestCachedPromptState(context).cachedPromptTokens,
+          isNull,
+        );
+      },
+    );
+  }
+
   for (final (path, speculation, verification, status) in [
     ('serial invalid batch', null, false, -1),
     ('serial allocation', null, false, -2),

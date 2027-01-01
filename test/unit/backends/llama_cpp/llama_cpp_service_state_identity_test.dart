@@ -7,6 +7,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
+import 'package:llamadart/src/core/models/inference/state_identity.dart';
 import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -19,7 +20,7 @@ const _params = ModelParams(
 );
 const _build =
     'llamadart-native-build/1;owner=abc;'
-    'llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;backends=cpu';
+    'llama.cpp=f1abd29bce8675f9c57a8d970e8a520b37f87b2a;backends=cpu';
 
 // Runs the real llama.cpp runtime on the CPU with a synthetic model; the
 // build identity reader stands in for runtimes that predate it.
@@ -66,6 +67,26 @@ void main() {
 
     expect(reads, 1);
   });
+
+  test(
+    'v1.2.0-8 state identity does not match v1.3.0 at session version 11',
+    () {
+      final (service, context) = open(() => _build);
+      final current = service.stateIdentity(context);
+      final saved = LlamaStateIdentity(
+        runtimeBuild:
+            'llamadart-native-build/1;'
+            'owner=64221b58e4339af53022b9ba27eb2127955df22f;'
+            'llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;backends=cpu',
+        sessionFormatVersion: 11,
+        contextSize: current.contextSize,
+        contextConfigDigest: current.contextConfigDigest,
+      );
+
+      expect(current.sessionFormatVersion, saved.sessionFormatVersion);
+      expect(saved.matches(current), isFalse);
+    },
+  );
 
   test('another sequence count changes only the config digest', () {
     final (service, one) = open(() => _build);
