@@ -50,6 +50,24 @@ def requests():
         }),
         "two": question("choice", "Which marker?", {"<<clef:question>>": "<<clef:sep>>", "none": None}),
     }, 200
+    transcript = ('<think>Plan</think> <tool_call>{"action":"lookup"}</tool_call> '
+                  '<tool_response>Found</tool_response>')
+    yield "transcript_state", {"transcript": transcript}, {
+        "ready": question("noul", "Did the lookup return a result?"),
+    }, 200
+    yield "transcript_instructions", "The lookup succeeded.", {
+        "ready": question("noul", [transcript, "Did the lookup return a result?"]),
+    }, 200
+    yield "transcript_options", "Classify the final event from the transcript.", {
+        "event": question("choice", "Which option describes completion?", {
+            "<tool_response>": transcript,
+            "</tool_response>": "The tool result ended.",
+            "<think>": "Thinking </think>",
+            "</think>": "Planning ended.",
+            "<tool_call>": "Calling </tool_call>",
+            "</tool_call>": "The request ended.",
+        }),
+    }, 200
     yield "missing_state", None, {"q": question("noul", "Ready?")}, 400
     yield "missing_instructions", "test", {"q": question("noul", None)}, 400
     yield "empty_instructions", "test", {"q": question("noul", "")}, 400

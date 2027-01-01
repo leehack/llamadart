@@ -1577,27 +1577,19 @@ final class LlamaCppObjectCalls {
     failures.ensureUsable(model, 'This decision model');
     return (
       hiddenSize: llama_model_n_embd(model),
-      spellings: _decisionTokenSpellings(
-        llama_model_get_vocab(model),
-        'Clef',
-        includeUserDefined: true,
-      ),
+      spellings: _decisionTokenSpellings(llama_model_get_vocab(model), 'Clef'),
     );
   }
 
   Map<int, String> _decisionTokenSpellings(
     Pointer<llama_vocab> vocab,
-    String family, {
-    bool includeUserDefined = false,
-  }) {
+    String family,
+  ) {
     final vocabSize = llama_vocab_n_tokens(vocab);
     final spellings = <int, String>{};
     final specialAttributes =
         llama_token_attr.LLAMA_TOKEN_ATTR_CONTROL.value |
-        llama_token_attr.LLAMA_TOKEN_ATTR_UNKNOWN.value |
-        (includeUserDefined
-            ? llama_token_attr.LLAMA_TOKEN_ATTR_USER_DEFINED.value
-            : 0);
+        llama_token_attr.LLAMA_TOKEN_ATTR_UNKNOWN.value;
     for (var token = 0; token < vocabSize; token++) {
       final attributes = raw_bindings.llama_vocab_get_attr_raw(vocab, token);
       if ((attributes & specialAttributes) == 0) continue;

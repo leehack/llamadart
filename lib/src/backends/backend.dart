@@ -1642,7 +1642,6 @@ class BackendDecisionLogitsInfo {
   final int maxTrainContextTokens;
 
   /// Vocabulary spellings whose ids have CONTROL or UNKNOWN attributes.
-  /// For Clef this also includes USER_DEFINED tokens.
   final Map<int, String> controlOrUnknownTokenTexts;
 }
 

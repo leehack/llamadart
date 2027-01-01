@@ -843,6 +843,102 @@
             }
           }
         },
+        "transcript_state": {
+          "request": {
+            "state": {
+              "transcript": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>"
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Did the lookup return a result?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.7693325209101376
+              }
+            },
+            "usage": {
+              "input_tokens": 244,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_instructions": {
+          "request": {
+            "state": "The lookup succeeded.",
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": [
+                  "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "Did the lookup return a result?"
+                ],
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.7774971379763369
+              }
+            },
+            "usage": {
+              "input_tokens": 248,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_options": {
+          "request": {
+            "state": "Classify the final event from the transcript.",
+            "questions": {
+              "event": {
+                "type": "choice",
+                "instructions": "Which option describes completion?",
+                "criteria": {
+                  "<tool_response>": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "</tool_response>": "The tool result ended.",
+                  "<think>": "Thinking </think>",
+                  "</think>": "Planning ended.",
+                  "<tool_call>": "Calling </tool_call>",
+                  "</tool_call>": "The request ended."
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "event": {
+                "type": "choice",
+                "choice": "<think>",
+                "probabilities": {
+                  "</think>": 0.1696588072716111,
+                  "</tool_call>": 0.07028162275740728,
+                  "</tool_response>": 0.06702914876480677,
+                  "<think>": 0.29705700414143754,
+                  "<tool_call>": 0.13664066104097095,
+                  "<tool_response>": 0.2593327560237663
+                },
+                "confidence": 0.15646840496972506
+              }
+            },
+            "usage": {
+              "input_tokens": 335,
+              "output_tokens": 0
+            }
+          }
+        },
         "missing_state": {
           "request": {
             "state": null,
@@ -1769,6 +1865,102 @@
             },
             "usage": {
               "input_tokens": 212,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_state": {
+          "request": {
+            "state": {
+              "transcript": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>"
+            },
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": "Did the lookup return a result?",
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.9527045378075973
+              }
+            },
+            "usage": {
+              "input_tokens": 164,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_instructions": {
+          "request": {
+            "state": "The lookup succeeded.",
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": [
+                  "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "Did the lookup return a result?"
+                ],
+                "criteria": null
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.9785371539703109
+              }
+            },
+            "usage": {
+              "input_tokens": 166,
+              "output_tokens": 0
+            }
+          }
+        },
+        "transcript_options": {
+          "request": {
+            "state": "Classify the final event from the transcript.",
+            "questions": {
+              "event": {
+                "type": "choice",
+                "instructions": "Which option describes completion?",
+                "criteria": {
+                  "<tool_response>": "<think>Plan</think> <tool_call>{\"action\":\"lookup\"}</tool_call> <tool_response>Found</tool_response>",
+                  "</tool_response>": "The tool result ended.",
+                  "<think>": "Thinking </think>",
+                  "</think>": "Planning ended.",
+                  "<tool_call>": "Calling </tool_call>",
+                  "</tool_call>": "The request ended."
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "event": {
+                "type": "choice",
+                "choice": "</tool_call>",
+                "probabilities": {
+                  "</think>": 0.12814301385558852,
+                  "</tool_call>": 0.3495690469256277,
+                  "</tool_response>": 0.2118870306677344,
+                  "<think>": 0.12920892530591643,
+                  "<tool_call>": 0.08985247951595578,
+                  "<tool_response>": 0.09133950372917722
+                },
+                "confidence": 0.2194828563107532
+              }
+            },
+            "usage": {
+              "input_tokens": 222,
               "output_tokens": 0
             }
           }

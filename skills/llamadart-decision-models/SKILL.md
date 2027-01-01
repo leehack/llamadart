@@ -69,7 +69,11 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   score takes 2–10 levels. Validation used macOS arm64 Metal. Clef-2 and
   Clef-Omni are unqualified and throw `LlamaUnsupportedException`.
   Clef architectures refuse generation and next-token scoring in
-  `LlamaEngine`. Embeddings require at least two tokens per input.
+  `LlamaEngine`. Embeddings require `maxParallelGenerations: 1` and at least two
+  tokens per input. Clef-Flash accepts transcript tags such as `<think>`,
+  `<tool_call>` and `<tool_response>` as input. Control spellings stay literal.
+  If Clef reports a reserved token, remove the named spelling or rephrase
+  the unsupported text.
 - Load with `DecisionEngine.load(DecisionModel(encoder: ..., head: ...),
   params: DecisionModelParams(...), download: ModelLoadOptions(...),
   onProgress: ...)`. Every file is a `ModelSource` (path, URL or `hf://`),

@@ -433,6 +433,28 @@ void main() {
       }
     });
 
+    test('routes decision-owned context creation separately', () async {
+      final service = _DecisionService();
+      final worker = await _startWorkerInCurrentIsolate(service);
+      try {
+        const params = ModelParams(contextSize: 256);
+        for (final (decision, expected) in [(false, 31), (true, 32)]) {
+          final reply = await _sendRequest(
+            worker.sendPort,
+            (port) =>
+                ContextCreateRequest(5, params, port, ggufDecision: decision),
+          );
+          expect(
+            reply,
+            isA<HandleResponse>().having((r) => r.handle, 'handle', expected),
+          );
+        }
+        expect(service.contextLoads, [(5, params, false), (5, params, true)]);
+      } finally {
+        await _disposeWorker(worker);
+      }
+    });
+
     test('forwards the load report for the requested context', () async {
       final worker = await _startWorkerInCurrentIsolate(_DecisionService());
       try {
@@ -2633,6 +2655,24 @@ class _DecisionService extends LlamaCppService {
   _DecisionService({this.error});
 
   final Object? error;
+  final contextLoads = <(int, ModelParams, bool)>[];
+
+  @override
+  int createContext(
+    int modelHandle,
+    ModelParams params, {
+    bool reranking = false,
+  }) {
+    contextLoads.add((modelHandle, params, false));
+    return 31;
+  }
+
+  @override
+  int createGgufDecisionContext(int modelHandle, ModelParams params) {
+    contextLoads.add((modelHandle, params, true));
+    return 32;
+  }
+
   final List<int> capabilityModels = <int>[];
   final List<(int, String, String?)> loads = <(int, String, String?)>[];
   final List<(int, List<BackendDecisionSequence>)> runs =

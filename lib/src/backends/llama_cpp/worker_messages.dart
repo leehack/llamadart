@@ -1022,7 +1022,7 @@ class DecisionLogitsInfoRequest extends WorkerRequest {
   DecisionLogitsInfoRequest(this.contextHandle, super.sendPort);
 }
 
-/// Evaluates one single-GGUF decision prompt.
+/// Evaluates the option spans of one joint Clef prompt.
 class DecisionPoolSpanScoresRequest extends WorkerRequest {
   /// The single-GGUF decision context.
   final int contextHandle;
@@ -1046,7 +1046,7 @@ class DecisionPoolSpanScoresRequest extends WorkerRequest {
   );
 }
 
-/// Complete prompt and requested output logits.
+/// Evaluates one prompt and returns the requested last-position logits.
 class DecisionLogitsRequest extends WorkerRequest {
   /// The live llama.cpp context.
   final int contextHandle;

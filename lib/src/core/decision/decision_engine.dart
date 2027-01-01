@@ -1138,7 +1138,7 @@ final class _ClefDecisionRunner implements _DecisionRunner {
         _family,
         maxInputTokens: backend.maxPromptTokens,
         maxSpans: backend.maxSpans,
-        specialTokenIds: backend.controlOrUnknownTokenTexts.keys.toSet(),
+        controlOrUnknownTokenTexts: backend.controlOrUnknownTokenTexts,
       );
 
   final LlamaEngine _engine;

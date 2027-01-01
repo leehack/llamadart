@@ -98,7 +98,9 @@ against the pinned upstream Metal server.
 The `clef` runner sends all questions in one sequence and one microbatch.
 It sorts JSON keys and choice options by code point, escapes user Clef
 markers, and tokenizes each template piece separately. Pieces containing
-input use literal tokenization and refuse any remaining reserved token.
+input use literal tokenization. User-defined tokens such as transcript
+tags can still be recognized by the vocabulary. An emitted control or
+unknown ID is refused with its spelling.
 Question and option spans follow the template order. Only option scores
 are copied back, after a successful guarded decode. Each score must be
 finite. The context starts with embeddings enabled and NONE pooling.

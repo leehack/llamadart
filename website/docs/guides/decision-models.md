@@ -299,6 +299,12 @@ return the expected level. Yes/no uses the model template's descriptions
 when omitted. The checked models are the tiny Clef fixture and Clef-Flash
 Q4_K_M on macOS arm64 Metal.
 
+Clef-Flash accepts transcript tags such as `<think>`, `<tool_call>` and
+`<tool_response>` in state, instructions and options. Control-token spellings
+stay literal, and Clef markers are escaped. If tokenization produces a reserved
+token, the error names the spelling to remove or replace. Clef embeddings in
+`LlamaEngine` require `maxParallelGenerations: 1` and at least two tokens.
+
 ## Load a decision model
 
 The reference assets are the community GGUF conversion

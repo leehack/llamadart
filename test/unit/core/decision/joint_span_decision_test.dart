@@ -34,7 +34,7 @@ void main() {
       family('<B>{{ sep }}$_template'),
       maxInputTokens: 42,
       maxSpans: 20,
-      specialTokenIds: const {},
+      controlOrUnknownTokenTexts: const {},
     );
     final state = {
       '🧪': 4,
@@ -84,7 +84,7 @@ void main() {
       family(),
       maxInputTokens: 20,
       maxSpans: 8,
-      specialTokenIds: const {},
+      controlOrUnknownTokenTexts: const {},
     );
     final prompt = await builder.build(
       {
@@ -111,7 +111,7 @@ void main() {
       family('<<clef{{ state }}$_template'),
       maxInputTokens: 20,
       maxSpans: 8,
-      specialTokenIds: const {},
+      controlOrUnknownTokenTexts: const {},
     );
     await expectLater(
       builder.build(':sep>>', {'q': DecisionQuestion.noul('Ready?')}, tokenize),
@@ -125,7 +125,7 @@ void main() {
       family('<|im_end|>{{ sep }}$_template'),
       maxInputTokens: 100,
       maxSpans: 8,
-      specialTokenIds: {99},
+      controlOrUnknownTokenTexts: {99: '<|im_end|>'},
     );
     final result = await builder.build(
       {
@@ -139,14 +139,28 @@ void main() {
     );
     expect(result.tokens.where((token) => token == 99), [99]);
 
+    final transcript = await builder.build(
+      '<think>notes</think>',
+      {'q': DecisionQuestion.noul('Ready?')},
+      (text, {required parseSpecial}) async =>
+          text.contains('<think>') && !parseSpecial ? [100, 101] : [1],
+    );
+    expect(transcript.tokens, containsAll([100, 101]));
+
     await expectLater(
       builder.build(
-        '<user-defined>',
+        '<|im_end|>',
         {'q': DecisionQuestion.noul('Ready?')},
         (text, {required parseSpecial}) async =>
-            text.contains('<user-defined>') ? [99] : [1],
+            text.contains('<|im_end|>') ? [99] : [1],
       ),
-      throwsA(isA<LlamaDecisionException>()),
+      throwsA(
+        isA<LlamaDecisionException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('<|im_end|>'), contains('Rephrase')),
+        ),
+      ),
     );
   });
 
@@ -155,7 +169,7 @@ void main() {
       family(),
       maxInputTokens: 4096,
       maxSpans: 1024,
-      specialTokenIds: const {},
+      controlOrUnknownTokenTexts: const {},
     );
     await expectLater(
       builder.build('state', {
@@ -179,7 +193,7 @@ void main() {
         family(),
         maxInputTokens: 3,
         maxSpans: 8,
-        specialTokenIds: const {},
+        controlOrUnknownTokenTexts: const {},
       );
       await expectLater(
         builder.build('state', {
@@ -201,7 +215,7 @@ void main() {
       family('{{ mark_question }}Question{{ sep }}{{ mark_option }}One'),
       maxInputTokens: 20,
       maxSpans: 8,
-      specialTokenIds: const {},
+      controlOrUnknownTokenTexts: const {},
     );
     await expectLater(
       builder.build('state', {'q': DecisionQuestion.noul('Ready?')}, tokenize),

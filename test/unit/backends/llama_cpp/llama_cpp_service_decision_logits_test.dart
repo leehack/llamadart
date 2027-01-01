@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/backend.dart' show BackendTextToSpeechRequest;
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
@@ -532,59 +533,221 @@ void main() {
   }
 
   for (final arch in ['clef', 'llama']) {
-    test('$arch allocates its decision context without any warm-up decode', () {
+    test(
+      '$arch allocates its decision context without any warm-up decode',
+      () async {
+        final directory = Directory.systemTemp.createTempSync();
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final fixture = writeSyntheticLlamaGguf(
+          '${directory.path}/model.gguf',
+          stringMetadata: {'clef.decision.type': 'clef'},
+        );
+        final recording = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        final service = LlamaCppService(
+          modelArchitecture: (_) => arch,
+          objectCalls: objectCalls(poolSpans: spans(), recording: recording),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+        const params = ModelParams(
+          device: ComputeDevice.cpu,
+          contextSize: 64,
+          batchSize: 64,
+          microBatchSize: 64,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+        );
+        final model = service.loadModel(fixture.path, params);
+        final handle = service.createGgufDecisionContext(model, params);
+        expect(
+          recording.contextOutput.single,
+          arch == 'clef'
+              ? (true, llama_pooling_type.LLAMA_POOLING_TYPE_NONE.value)
+              : (
+                  false,
+                  llama_pooling_type.LLAMA_POOLING_TYPE_UNSPECIFIED.value,
+                ),
+        );
+        expect(recording.decodedTokens, isEmpty);
+        expect(calls, isEmpty);
+        if (arch == 'clef') {
+          Matcher refuses(String message) => throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'diagnostic',
+              contains(message),
+            ),
+          );
+          final reserved = refuses('reserved for DecisionEngine scoring');
+          expect(() => service.embed(handle, 'two or more tokens'), reserved);
+          expect(
+            () => service.embedBatch(handle, ['two or more tokens']),
+            reserved,
+          );
+          expect(
+            () => service.embedContentBatch(handle, [
+              LlamaEmbeddingInput([
+                const LlamaTextContent('two or more tokens'),
+              ]),
+            ]),
+            reserved,
+          );
+          expect(
+            () => service.decisionLogits(
+              handle,
+              Int32List.fromList([1, 2]),
+              Int32List.fromList([3]),
+            ),
+            refuses(
+              'Decision logits is unavailable on a Clef decision-only model',
+            ),
+          );
+          await expectLater(
+            service.synthesizeTextToSpeech(
+              handle,
+              0,
+              const BackendTextToSpeechRequest(text: 'test'),
+              0,
+            ),
+            refuses('Clef models do not support text-to-speech.'),
+          );
+          expect(
+            service.getRerankingCapabilities(handle).unsupportedReason,
+            'Clef models do not support reranking.',
+          );
+          expect(
+            () => service.createContext(model, params, reranking: true),
+            refuses(
+              'Clef models do not support reranking or parallel generation contexts.',
+            ),
+          );
+          expect(
+            () => service.createContext(
+              model,
+              params.copyWith(maxParallelGenerations: 2),
+            ),
+            refuses(
+              'Clef models do not support reranking or parallel generation contexts.',
+            ),
+          );
+          expect(recording.contextOutput, hasLength(1));
+          expect(recording.decodedTokens, isEmpty);
+          expect(calls, isEmpty);
+        }
+      },
+    );
+  }
+
+  test('releases the Clef context when setup rejects its native memory', () {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final fixture = writeSyntheticLlamaGguf(
+      '${directory.path}/model.gguf',
+      stringMetadata: {'clef.decision.type': 'clef'},
+    );
+    final recording = RecordingExitTeardown(
+      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+    );
+    final service = LlamaCppService(
+      modelArchitecture: (_) => 'clef',
+      objectCalls: objectCalls(poolSpans: spans(), recording: recording),
+    )..initializeBackend();
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      device: ComputeDevice.cpu,
+      contextSize: 64,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+    );
+    final model = service.loadModel(fixture.path, params);
+    final ownedModel = recording.owned.single;
+    hasMemory = true;
+    expect(
+      () => service.createGgufDecisionContext(model, params),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'diagnostic',
+          contains('requires a memoryless context'),
+        ),
+      ),
+    );
+    expect(recording.owned, hasLength(2));
+    expect(recording.freed, [recording.owned.last]);
+    expect(recording.unfreed, [ownedModel]);
+  });
+
+  test(
+    'refuses a Clef-head speculative draft before starting its native session',
+    () async {
       final directory = Directory.systemTemp.createTempSync();
       addTearDown(() => directory.deleteSync(recursive: true));
-      final fixture = writeSyntheticLlamaGguf(
-        '${directory.path}/model.gguf',
-        stringMetadata: {'clef.decision.type': 'clef'},
+      final target = writeSyntheticLlamaGguf('${directory.path}/target.gguf');
+      // A real llama.cpp llama graph lets the mutation check reach the hook
+      // without evaluating a native Clef graph.
+      final draft = writeSyntheticLlamaGguf(
+        '${directory.path}/draft.gguf',
+        uint32Metadata: {
+          'llama.decision.routing_block_count': 2,
+          'llama.decision.block_count': 4,
+          'llama.decision.head_count': 16,
+        },
       );
       final recording = RecordingExitTeardown(
         ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
       );
       final service = LlamaCppService(
-        modelArchitecture: (_) => arch,
-        objectCalls: objectCalls(poolSpans: spans(), recording: recording),
+        objectCalls: objectCalls(recording: recording),
       )..initializeBackend();
       addTearDown(service.dispose);
+      service.debugOnSpeculativeDraftContextForTesting = (_) {
+        fail('Clef draft reached native session creation');
+      };
       const params = ModelParams(
         device: ComputeDevice.cpu,
         contextSize: 64,
-        batchSize: 64,
-        microBatchSize: 64,
+        batchSize: 8,
+        microBatchSize: 8,
         numberOfThreads: 2,
         numberOfThreadsBatch: 2,
       );
-      final model = service.loadModel(fixture.path, params);
-      final handle = service.createGgufDecisionContext(model, params);
-      expect(
-        recording.contextOutput.single,
-        arch == 'clef'
-            ? (true, llama_pooling_type.LLAMA_POOLING_TYPE_NONE.value)
-            : (false, llama_pooling_type.LLAMA_POOLING_TYPE_UNSPECIFIED.value),
+      final model = service.loadModel(target.path, params);
+      final handle = service.createContext(model, params);
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      await expectLater(
+        service.generate(
+          handle,
+          'ab',
+          GenerationParams(
+            maxTokens: 2,
+            temp: 0,
+            speculativeDecodingConfig: SpeculativeDecodingConfig.draftSimple(
+              // The service takes paths already resolved by LlamaEngine.
+              // ignore: deprecated_member_use_from_same_package
+              draftModelPath: draft.path,
+              draftTokenMax: 4,
+            ),
+          ),
+          cancel.address,
+        ),
+        emitsInOrder([
+          emitsError(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'diagnostic',
+              contains(
+                'Speculative draft generation is unavailable on a Clef decision-only model',
+              ),
+            ),
+          ),
+          emitsDone,
+        ]),
       );
       expect(recording.decodedTokens, isEmpty);
-      expect(calls, isEmpty);
-      if (arch == 'clef') {
-        expect(
-          () => service.embed(handle, 'two or more tokens'),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-        expect(
-          () => service.embedBatch(handle, ['two or more tokens']),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-        expect(
-          () => service.embedContentBatch(handle, [
-            LlamaEmbeddingInput([const LlamaTextContent('two or more tokens')]),
-          ]),
-          throwsA(isA<LlamaUnsupportedException>()),
-        );
-        expect(recording.decodedTokens, isEmpty);
-        expect(calls, isEmpty);
-      }
-    });
-  }
+    },
+  );
 
   test('Clef refuses a malformed special-token spelling at load', () {
     final directory = Directory.systemTemp.createTempSync();

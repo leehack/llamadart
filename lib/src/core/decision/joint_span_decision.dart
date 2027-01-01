@@ -33,7 +33,7 @@ final class JointSpanDecisionPromptBuilder {
     this._family, {
     required this.maxInputTokens,
     required this.maxSpans,
-    required this.specialTokenIds,
+    required this.controlOrUnknownTokenTexts,
   }) : _template = _compile(_family.template);
 
   final DecisionFamily _family;
@@ -45,8 +45,8 @@ final class JointSpanDecisionPromptBuilder {
   /// Maximum number of question and option spans in one microbatch.
   final int maxSpans;
 
-  /// Vocabulary IDs whose spellings may be parsed as special tokens.
-  final Set<int> specialTokenIds;
+  /// Spellings that literal input must not emit as control or unknown IDs.
+  final Map<int, String> controlOrUnknownTokenTexts;
 
   static Template _compile(String source) {
     try {
@@ -164,7 +164,11 @@ final class JointSpanDecisionPromptBuilder {
       ].where((marker) => text.startsWith(marker, match.start)).firstOrNull;
       if (marker == null ||
           hasInput(match.start, match.start + marker.length)) {
-        throw LlamaDecisionException('Clef input cannot form a prompt marker.');
+        final spelling = marker ?? match[0];
+        throw LlamaDecisionException(
+          'Clef input formed prompt marker "$spelling". Write "<<clef " '
+          'in place of "<<clef:" to include it as plain text.',
+        );
       }
     }
     final tokens = <int>[];
@@ -187,8 +191,16 @@ final class JointSpanDecisionPromptBuilder {
       final ids = piece.isEmpty
           ? const <int>[]
           : await tokenize(piece, parseSpecial: parseSpecial);
-      if (!parseSpecial && ids.any(specialTokenIds.contains)) {
-        throw LlamaDecisionException('Clef input produced a reserved token.');
+      if (!parseSpecial) {
+        for (final id in ids) {
+          final spelling = controlOrUnknownTokenTexts[id];
+          if (spelling != null) {
+            throw LlamaDecisionException(
+              'Clef input produced reserved token "$spelling". '
+              'Rephrase the input or replace the unsupported spelling with plain text.',
+            );
+          }
+        }
       }
       if ((isQuestion || isOption) && ids.isEmpty) {
         throw LlamaDecisionException(
