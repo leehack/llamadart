@@ -243,6 +243,27 @@ void main() {
     expect(info.isCausal, isTrue);
   });
 
+  test('both decision-label exports are optional for the mixed ABI', () {
+    const exports = [
+      'llama_dart_model_decision_label_count',
+      'llama_dart_model_decision_label',
+    ];
+    for (final missing in [null, ...exports, 'both']) {
+      final api = LlamaCppMixedBatchApi.tryResolve(
+        symbol: (name) {
+          if (name == missing ||
+              (missing == 'both' && exports.contains(name))) {
+            throw ArgumentError('missing');
+          }
+          return Pointer<NativeType>.fromAddress(1);
+        },
+      );
+      expect(api, isNotNull);
+      expect(api!.setLogitsRow, isNotNull);
+      expect(api.decisionLabels, missing == null ? isNotNull : isNull);
+    }
+  });
+
   test('service rejects a context handle that has not been loaded', () {
     final service = LlamaCppService();
     expect(

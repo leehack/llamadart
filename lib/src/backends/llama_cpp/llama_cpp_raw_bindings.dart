@@ -25,3 +25,12 @@ external ffi.Pointer<ffi.Char> llama_ftype_name_raw(int ftype);
   symbol: 'mtmd_input_chunk_get_type',
 )
 external int mtmd_input_chunk_get_type_raw(ffi.Pointer<mtmd_input_chunk> chunk);
+
+/// Raw vocabulary attributes, which can combine several enum flags.
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<llama_vocab>, llama_token)>(
+  symbol: 'llama_vocab_get_attr',
+)
+external int llama_vocab_get_attr_raw(
+  ffi.Pointer<llama_vocab> vocab,
+  int token,
+);

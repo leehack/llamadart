@@ -1472,9 +1472,16 @@ final class LlamaCppObjectCalls {
 
   /// Reads the decision model's hidden size and control-token spellings.
   ({int hiddenSize, List<Uint8List> controlTokenTexts}) decisionModelInfo(
-    Pointer<llama_model> model,
-  ) {
+    Pointer<llama_model> model, {
+    bool readControlTokenTexts = true,
+  }) {
     failures.ensureUsable(model, 'This decision model');
+    if (!readControlTokenTexts) {
+      return (
+        hiddenSize: llama_model_n_embd(model),
+        controlTokenTexts: const [],
+      );
+    }
     final vocab = llama_model_get_vocab(model);
     final count = llama_vocab_n_tokens(vocab);
     final spellings = <Uint8List>[];
@@ -1492,6 +1499,79 @@ final class LlamaCppObjectCalls {
     return (
       hiddenSize: llama_model_n_embd(model),
       controlTokenTexts: spellings,
+    );
+  }
+
+  /// Copies the labels and vocabulary properties needed by Nemotron prompts.
+  ({
+    List<String> labels,
+    int? maskTokenId,
+    int vocabSize,
+    int maxTrainContextTokens,
+    Map<int, String> controlOrUnknownTokenTexts,
+  })?
+  nemotronDecisionModelInfo(Pointer<llama_model> model) {
+    failures.ensureUsable(model, 'This decision model');
+    final api = mixedBatch?.decisionLabels;
+    if (api == null) return null;
+
+    int checkRead(int result, String symbol) {
+      if (result == _statusException) {
+        failures.throwIfCaught(
+          symbol,
+          LlamaModelException.new,
+          windowsFreeOnly: [model],
+        );
+      }
+      if (result < 0) {
+        throw LlamaModelException('$symbol failed with status $result.');
+      }
+      return result;
+    }
+
+    final labelCount = checkRead(
+      api.count(model),
+      'llama_dart_model_decision_label_count',
+    );
+    final labels = <String>[];
+    const labelSymbol = 'llama_dart_model_decision_label';
+    for (var i = 0; i < labelCount; i++) {
+      final length = checkRead(api.read(model, i, nullptr, 0), labelSymbol);
+      labels.add(
+        using((arena) {
+          final buffer = arena<Char>(length + 1);
+          final copied = checkRead(
+            api.read(model, i, buffer, length + 1),
+            labelSymbol,
+          );
+          if (copied != length) {
+            throw LlamaModelException(
+              'The decision label size changed while reading it.',
+            );
+          }
+          return buffer.cast<Utf8>().toDartString(length: length);
+        }),
+      );
+    }
+
+    final vocab = llama_model_get_vocab(model);
+    final vocabSize = llama_vocab_n_tokens(vocab);
+    final spellings = <int, String>{};
+    final specialAttributes =
+        llama_token_attr.LLAMA_TOKEN_ATTR_CONTROL.value |
+        llama_token_attr.LLAMA_TOKEN_ATTR_UNKNOWN.value;
+    for (var token = 0; token < vocabSize; token++) {
+      final attributes = raw_bindings.llama_vocab_get_attr_raw(vocab, token);
+      if ((attributes & specialAttributes) == 0) continue;
+      final text = llama_vocab_get_text(vocab, token);
+      if (text != nullptr) spellings[token] = text.cast<Utf8>().toDartString();
+    }
+    return (
+      labels: labels,
+      maskTokenId: llama_vocab_mask(vocab),
+      vocabSize: vocabSize,
+      maxTrainContextTokens: llama_model_n_ctx_train(model),
+      controlOrUnknownTokenTexts: spellings,
     );
   }
 
@@ -2746,6 +2826,31 @@ external int _wrapperSchedGraphCompute(
   Pointer<ggml_cgraph> graph,
 );
 
+@Native<_DecisionLabelCountNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_model_decision_label_count',
+)
+external int _wrapperDecisionLabelCount(Pointer<llama_model> model);
+
+@Native<_DecisionLabelNative>(
+  assetId: _wrapperAsset,
+  symbol: 'llama_dart_model_decision_label',
+)
+external int _wrapperDecisionLabel(
+  Pointer<llama_model> model,
+  int index,
+  Pointer<Char> buffer,
+  int capacity,
+);
+
+typedef _DecisionLabelCountNative = Int32 Function(Pointer<llama_model>);
+typedef _DecisionLabelNative =
+    Int32 Function(Pointer<llama_model>, Uint32, Pointer<Char>, Int32);
+typedef _DecisionLabelApi = ({
+  int Function(Pointer<llama_model>) count,
+  int Function(Pointer<llama_model>, int, Pointer<Char>, int) read,
+});
+
 typedef _MixedInitNative =
     Pointer<llama_batch_ext> Function(Pointer<llama_context>);
 typedef _MixedProcessNative =
@@ -2760,6 +2865,7 @@ final class LlamaCppMixedBatchApi {
     this.setOutput = llama_set_embeddings,
     this.setOutputRow = llama_batch_ext_set_output_embd,
     this.setLogitsRow,
+    this.decisionLabels,
     this.getMemory = llama_get_memory,
     this.isCausal = llama_get_causal_attn,
     this.getLogits = llama_get_logits_ith,
@@ -2788,6 +2894,9 @@ final class LlamaCppMixedBatchApi {
 
   /// Optional `llama_batch_ext_set_output_logits`.
   final bool Function(Pointer<llama_batch_ext>, int, bool)? setLogitsRow;
+
+  /// Optional guarded decision-label count and copy-out.
+  final _DecisionLabelApi? decisionLabels;
 
   /// `llama_get_memory`.
   final llama_memory_t Function(Pointer<llama_context>) getMemory;
@@ -2895,7 +3004,23 @@ final class LlamaCppMixedBatchApi {
       } on ArgumentError {
         setLogitsRow = null;
       }
+      _DecisionLabelApi? decisionLabels;
+      try {
+        decisionLabels = (
+          count: resolve('llama_dart_model_decision_label_count')
+              .cast<NativeFunction<_DecisionLabelCountNative>>()
+              .asFunction<int Function(Pointer<llama_model>)>(),
+          read: resolve('llama_dart_model_decision_label')
+              .cast<NativeFunction<_DecisionLabelNative>>()
+              .asFunction<
+                int Function(Pointer<llama_model>, int, Pointer<Char>, int)
+              >(),
+        );
+      } on ArgumentError {
+        decisionLabels = null;
+      }
       return LlamaCppMixedBatchApi(
+        decisionLabels: decisionLabels,
         setLogitsRow: setLogitsRow,
         init: init,
         process: process,
@@ -3037,6 +3162,22 @@ Pointer<NativeType> _mixedSymbol(
             )
           : Native.addressOf<NativeFunction<_MixedProcessNative>>(
               llama_dart_process,
+            ),
+    'llama_dart_model_decision_label_count' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_DecisionLabelCountNative>>(
+              _wrapperDecisionLabelCount,
+            )
+          : Native.addressOf<NativeFunction<_DecisionLabelCountNative>>(
+              llama_dart_model_decision_label_count,
+            ),
+    'llama_dart_model_decision_label' =>
+      isWindows
+          ? Native.addressOf<NativeFunction<_DecisionLabelNative>>(
+              _wrapperDecisionLabel,
+            )
+          : Native.addressOf<NativeFunction<_DecisionLabelNative>>(
+              llama_dart_model_decision_label,
             ),
     'llama_set_embeddings' =>
       Native.addressOf<

@@ -1586,6 +1586,12 @@ class BackendDecisionLogitsInfo {
     this.controlTokenTexts = const <Uint8List>[],
     this.hasMemory = false,
     this.isCausal = false,
+    this.supportsDecisionLabels = false,
+    this.decisionLabels = const [],
+    this.maskTokenId,
+    this.vocabSize = 0,
+    this.maxTrainContextTokens = 0,
+    this.controlOrUnknownTokenTexts = const {},
   });
 
   /// Whether the context and runtime support decision logits.
@@ -1611,6 +1617,24 @@ class BackendDecisionLogitsInfo {
 
   /// Whether the context uses causal attention.
   final bool isCausal;
+
+  /// Whether the runtime has both guarded decision-label exports.
+  final bool supportsDecisionLabels;
+
+  /// Decision label spellings in GGUF order.
+  final List<String> decisionLabels;
+
+  /// Model vocabulary's mask token for the decision prompt.
+  final int? maskTokenId;
+
+  /// Vocabulary size for validating decision prompt framing tokens.
+  final int vocabSize;
+
+  /// Maximum trained context length of the decision model.
+  final int maxTrainContextTokens;
+
+  /// Vocabulary spellings whose ids have CONTROL or UNKNOWN attributes.
+  final Map<int, String> controlOrUnknownTokenTexts;
 }
 
 /// Optional backend capability for single-GGUF decision models.

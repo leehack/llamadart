@@ -1,4 +1,4 @@
-import 'package:llamadart/src/core/decision/decision_question.dart';
+import 'package:llamadart/src/core/decision/decision_question_impl.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
 
@@ -138,6 +138,19 @@ void main() {
         'type': 'score',
         'instructions': 'How urgent?',
         'criteria': ['low', 2, null],
+      });
+    });
+
+    test('copies nested score instructions from the caller', () {
+      final terms = ['original'];
+      final instructions = {'terms': terms};
+      final question = ScoreQuestion(instructions, levels: ['low', 'high']);
+
+      terms[0] = 'changed';
+      instructions['extra'] = ['new'];
+
+      expect(decisionInstructionValue(question), {
+        'terms': ['original'],
       });
     });
 

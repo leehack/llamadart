@@ -1536,6 +1536,7 @@ void main() {
       ('lfm3-d1', true, false),
       ('lfm3-d1', false, true),
       ('vllm-d3', true, true),
+      ('nvidia-nemotron-decision', true, true),
     ]) {
       test(
         'rejects incompatible $type context ($hasMemory, $isCausal)',
@@ -1545,6 +1546,7 @@ void main() {
             isSupported: true,
             hasMemory: hasMemory,
             isCausal: isCausal,
+            supportsDecisionLabels: type == 'nvidia-nemotron-decision',
           );
           await expectLater(
             load(),
@@ -1561,6 +1563,49 @@ void main() {
         },
       );
     }
+
+    test('Nemotron requires the native v1.2.0-8 label exports', () async {
+      configureFamily('nvidia-nemotron-decision');
+      await expectLater(
+        load(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('v1.2.0-8'),
+          ),
+        ),
+      );
+      expect(gguf.literalTexts, isEmpty);
+      expect(gguf.dispatched, isEmpty);
+    });
+
+    test('Nemotron rejects more than 512 questions before scoring', () async {
+      configureFamily('nvidia-nemotron-decision');
+      gguf.logitsInfo = const BackendDecisionLogitsInfo(
+        isSupported: true,
+        hasMemory: true,
+        supportsDecisionLabels: true,
+        decisionLabels: ['A', 'B'],
+        maskTokenId: 20,
+        vocabSize: 128,
+        maxPromptTokens: 32,
+        maxTrainContextTokens: 64,
+      );
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      expect(decisions.info.maxTokens, 32);
+      expect(gguf.literalTexts, ['A', 'B']);
+      final question = NoulQuestion('Ready?');
+      await expectLater(
+        decisions.systemOne(
+          state: null,
+          questions: {for (var i = 0; i < 513; i++) '$i': question},
+        ),
+        throwsA(isA<LlamaDecisionException>()),
+      );
+      expect(gguf.dispatched, isEmpty);
+    });
 
     for (final (type, isCausal) in [
       ('vllm-d3', false),

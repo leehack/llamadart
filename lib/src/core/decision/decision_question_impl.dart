@@ -374,3 +374,24 @@ Object? _freeze(Object? value, String path, Set<Object> open) {
     'String keys), got ${value.runtimeType}.',
   );
 }
+
+/// Rejects NUL and non-finite numbers in a System One JSON value.
+void validateDecisionJson(Object? value, String field) {
+  switch (value) {
+    case String() when value.contains('\u0000'):
+      throw LlamaDecisionException('Decision $field cannot contain U+0000.');
+    case num() when !value.isFinite:
+      throw LlamaDecisionException(
+        'Decision $field must contain only finite numbers.',
+      );
+    case List():
+      for (final item in value) {
+        validateDecisionJson(item, field);
+      }
+    case Map():
+      for (final MapEntry(:key, :value) in value.entries) {
+        validateDecisionJson(key, field);
+        validateDecisionJson(value, field);
+      }
+  }
+}
