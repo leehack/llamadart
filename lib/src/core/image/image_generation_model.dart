@@ -45,7 +45,7 @@ enum ImageModelRole {
   /// A CLIP ViT-H/14 vision encoder paired with [ipAdapter].
   clipVision,
 
-  /// Classic SD 1.5 IP-Adapter weights paired with [clipVision].
+  /// Classic or Plus SD 1.5 IP-Adapter weights paired with [clipVision].
   ipAdapter,
 }
 

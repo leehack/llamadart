@@ -53,9 +53,14 @@ int main(int argc, char** argv) {
         {"ip_reference", SD_DART_PROGRAM_INPUT_TENSOR, nullptr, 0, 0, &reference, 1},
         {"ip_strength", SD_DART_PROGRAM_INPUT_FLOAT, nullptr, 0, 0.8, nullptr, 0},
     };
+#ifdef LLAMADART_IP_ADAPTER_PLUS_REFERENCE
+    constexpr auto program = SD_DART_PROGRAM_IP_ADAPTER_SD1_PLUS_TXT2IMG;
+#else
+    constexpr auto program = SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG;
+#endif
     sd_result_t* raw_result = nullptr;
     const auto status = sd_dart_run_image_program_v1(
-        context.get(), SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG,
+        context.get(), program,
         inputs, sizeof(inputs) / sizeof(*inputs), &raw_result);
     const ReferenceResult result(raw_result, sd_result_free);
     const auto image = single_image(result.get());

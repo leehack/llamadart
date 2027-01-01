@@ -185,7 +185,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
-| IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter` |
+| IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter`, `image-ip-adapter-plus` |
 | Reference-image model admission, request validation, order or lifecycle | `image-flux2-klein-reference-editing`, `image-reference-editing` |
 | ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
 | Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
@@ -2025,6 +2025,11 @@ NVIDIA RTX 2080 (8 GB) Vulkan. AMD, Intel and integrated Vulkan GPUs are
 admitted and untested. CPU runs took around 20 minutes and Vulkan runs about
 one minute. See [IP-Adapter qualification](image_ip_adapter.md) for model
 digests, measured parity, driver versions and reproduction commands.
+
+`image-ip-adapter-plus` uses the same backend options and checks with a
+Plus adapter and its direct native PPM. Set `LLAMADART_SD15_IP_ADAPTER_PLUS`
+alongside the classic adapter path so the test can verify switching across
+engine reloads. Use stable-diffusion-native v0.5.0-9 or later.
 
 ### Bounded LoRA adapters
 

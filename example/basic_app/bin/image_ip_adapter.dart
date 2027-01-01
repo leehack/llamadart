@@ -6,7 +6,8 @@ import 'package:llamadart/llamadart.dart';
 Future<void> main(List<String> args) async {
   if (args.length != 4) {
     stderr.writeln(
-      'Usage: image_ip_adapter.dart CHECKPOINT ADAPTER VISION_ENCODER OUTPUT.png',
+      'Usage: image_ip_adapter.dart CHECKPOINT ADAPTER VISION_ENCODER OUTPUT.png\n'
+      'ADAPTER is a classic or Plus SD 1.5 IP-Adapter.',
     );
     exitCode = 64;
     return;

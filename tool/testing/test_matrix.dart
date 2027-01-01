@@ -1157,6 +1157,22 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'IP-Adapter host or role admission, request validation, sampler defaults or native program mapping change.',
   ),
   TestMatrixRow(
+    id: 'image-ip-adapter-plus',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'SD 1.5 IP-Adapter Plus: required direct C RGB parity, zero-strength '
+        'equality, repeat, cancellation, reload and switching with classic.',
+    command:
+        'LLAMADART_SD15_IP_ADAPTER_PLUS=<plus-adapter> '
+        'LLAMADART_SD15_IP_ADAPTER=<adapter> LLAMADART_SD15_CLIP_VISION=<encoder> '
+        'LLAMADART_IP_ADAPTER_NATIVE_RGB=<plus-reference.ppm> '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-ip-adapter-plus '
+        '--model-path <sd15-checkpoint> --backend <cpu|metal|vulkan>',
+    useWhen:
+        'SD 1.5 Plus recipe admission, worker program selection or native image-program runtime changes.',
+  ),
+  TestMatrixRow(
     id: 'image-lora',
     tier: 'targeted',
     mode: 'local-only',

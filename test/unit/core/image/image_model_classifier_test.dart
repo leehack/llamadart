@@ -273,6 +273,42 @@ void main() {
     );
   });
 
+  group('SD 1.5 IP-Adapter Plus', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    final vision = ImageModelHeaders.clipVision();
+    final adapter = ImageModelHeaders.ipAdapterPlus();
+
+    test('recognizes the Plus resampler in either component order', () async {
+      for (final files in [
+        [vision, checkpoint, adapter],
+        [adapter, vision, checkpoint],
+      ]) {
+        final assignment = await _assign(files);
+        expect(
+          assignment.roles[ImageModelRole.ipAdapter],
+          files.indexOf(adapter),
+        );
+        expect(assignment.ipAdapterPlus, isTrue);
+        expect(assignment.ipAdapterRecipeVerified, isTrue);
+      }
+    });
+
+    test('refuses malformed and non-SD 1.5 Plus adapters', () async {
+      for (final malformed in [
+        ImageModelHeaders.ipAdapterPlus(dim: 769),
+        ImageModelHeaders.ipAdapterPlus(width: 2048),
+        ImageModelHeaders.ipAdapterPlus(hidden: 1024),
+        ImageModelHeaders.ipAdapterPlus(firstLayer: 1),
+        ImageModelHeaders.ipAdapterPlus(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, vision, malformed]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+    });
+  });
+
   group('classic SD 1.5 IP-Adapter', () {
     final checkpoint = ImageModelHeaders.sd15Checkpoint();
     final vision = ImageModelHeaders.clipVision();
@@ -286,6 +322,7 @@ void main() {
         ImageModelRole.ipAdapter: 2,
       });
       expect(assignment.ipAdapterRecipeVerified, isTrue);
+      expect(assignment.ipAdapterPlus, isFalse);
       expect(
         (await _classify(ImageModelHeaders.mmproj)).kind,
         ImageModelFileKind.visionEncoder,

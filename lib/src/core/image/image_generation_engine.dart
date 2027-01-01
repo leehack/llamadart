@@ -95,9 +95,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// model without a ControlNet, and after disposal.
   final bool supportsControlNet;
 
-  /// Whether this engine can generate with a classic SD 1.5 IP-Adapter and
-  /// CLIP ViT-H/14 reference encoder. The engine admits macOS arm64 CPU or
-  /// Metal and Linux or Windows x64 CPU or Vulkan with the guarded program.
+  /// Whether this engine can generate with its loaded classic or Plus SD 1.5
+  /// IP-Adapter and CLIP ViT-H/14 reference encoder. The engine admits macOS
+  /// arm64 CPU or Metal and Linux or Windows x64 CPU or Vulkan with the
+  /// guarded program for the loaded adapter.
   /// False before load, after disposal and on Web.
   final bool supportsIpAdapter;
 
@@ -861,7 +862,11 @@ class ImageGenerationEngine
           '${_hostLabel(driver)} with $backendName.',
         );
       }
-      if (!runtime.supportsIpAdapterProgramV1) {
+      if (assignment.ipAdapterPlus) {
+        if (!runtime.supportsIpAdapterPlusProgramV1) {
+          throw stableDiffusionIpAdapterPlusUnsupported();
+        }
+      } else if (!runtime.supportsIpAdapterProgramV1) {
         throw LlamaUnsupportedException(
           'IP-Adapter requires stable-diffusion-native '
           '$stableDiffusionIpAdapterProgramRelease or later with the '
@@ -871,7 +876,8 @@ class ImageGenerationEngine
       if (!assignment.ipAdapterRecipeVerified) {
         throw LlamaUnsupportedException(
           'IP-Adapter requires exactly an SD 1.5 checkpoint with an '
-          'embedded full VAE, a classic IP-Adapter and a CLIP ViT-H/14 '
+          'embedded full VAE, a ${assignment.ipAdapterPlus ? 'Plus' : 'classic'} '
+          'IP-Adapter and a CLIP ViT-H/14 '
           'vision encoder.',
         );
       }
@@ -1091,6 +1097,7 @@ class ImageGenerationEngine
         ipAdapterFiles: loadsIpAdapter
             ? (adapter: paths[adapterIndex], vision: paths[visionIndex])
             : null,
+        ipAdapterPlus: assignment.ipAdapterPlus,
         prediction: diffusers?.prediction,
         requiresIntrinsicTinyDecoderV1: requiresIosTinyDecoder,
         backend: _backendAssignment(switch (params.device) {

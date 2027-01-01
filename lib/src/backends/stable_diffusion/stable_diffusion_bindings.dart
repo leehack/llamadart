@@ -1937,7 +1937,8 @@ final class sd_dart_program_input_t extends ffi.Struct {
 
 enum sd_dart_program_t {
   SD_DART_PROGRAM_PLAIN_TXT2IMG(0),
-  SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG(1);
+  SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG(1),
+  SD_DART_PROGRAM_IP_ADAPTER_SD1_PLUS_TXT2IMG(2);
 
   final int value;
   const sd_dart_program_t(this.value);
@@ -1945,6 +1946,7 @@ enum sd_dart_program_t {
   static sd_dart_program_t fromValue(int value) => switch (value) {
     0 => SD_DART_PROGRAM_PLAIN_TXT2IMG,
     1 => SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG,
+    2 => SD_DART_PROGRAM_IP_ADAPTER_SD1_PLUS_TXT2IMG,
     _ => throw ArgumentError('Unknown value for sd_dart_program_t: $value'),
   };
 }

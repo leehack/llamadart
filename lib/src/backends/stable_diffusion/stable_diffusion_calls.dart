@@ -684,9 +684,15 @@ final class StableDiffusionCalls {
 
   /// Whether this runtime can compile the IP-Adapter program and report errors.
   bool get supportsIpAdapterProgramV1 =>
+      _supportsImageProgram(StableDiffusionImageProgramCalls.ipAdapter);
+
+  /// Whether this runtime can compile the Plus program and report errors.
+  bool get supportsIpAdapterPlusProgramV1 =>
+      _supportsImageProgram(StableDiffusionImageProgramCalls.ipAdapterPlus);
+
+  bool _supportsImageProgram(int program) =>
       log != null &&
-      imageProgram?.programStatus(StableDiffusionImageProgramCalls.ipAdapter) ==
-          sd.sd_status_t.SD_STATUS_OK.value;
+      imageProgram?.programStatus(program) == sd.sd_status_t.SD_STATUS_OK.value;
 
   /// `sd_dart_cancel_generation` with `SD_CANCEL_ALL`: callable from any
   /// thread while another generates, and does nothing for a context that was
@@ -858,6 +864,10 @@ final class StableDiffusionImageProgramCalls {
   /// The bounded SD 1.x IP-Adapter owner program.
   static final int ipAdapter =
       sd.sd_dart_program_t.SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG.value;
+
+  /// The bounded SD 1.x IP-Adapter Plus owner program.
+  static final int ipAdapterPlus =
+      sd.sd_dart_program_t.SD_DART_PROGRAM_IP_ADAPTER_SD1_PLUS_TXT2IMG.value;
 
   /// Binds the two program exports.
   const StableDiffusionImageProgramCalls({

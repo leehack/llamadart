@@ -455,13 +455,17 @@ control. Run `example/basic_app/bin/image_controlnet.dart` with local files and 
 
 ## IP-Adapter image prompts
 
-Use a full-VAE SD 1.5 checkpoint, a classic SD 1.5 IP-Adapter, and a CLIP
-ViT-H/14 vision encoder. The engine checks the three headers and the
-guarded program in stable-diffusion-native v0.5.0-7 or later. macOS arm64
-CPU and Metal, Linux x64 CPU and NVIDIA L4 Vulkan, and Windows x64 CPU and
-NVIDIA RTX 2080 (8 GB) Vulkan are qualified. AMD, Intel and integrated
-Vulkan GPUs are admitted and untested for this recipe. CPU generation is
-slow. Check `supportsIpAdapter` on the loaded engine.
+Use a full-VAE SD 1.5 checkpoint, a classic or Plus SD 1.5 IP-Adapter, and
+a CLIP ViT-H/14 vision encoder. Pass either adapter in the same component
+slot. The engine selects the guarded program from its header. Classic
+requires stable-diffusion-native v0.5.0-7 or later. Plus requires
+v0.5.0-9 or later and throws `LlamaUnsupportedException` on older runtimes.
+
+Both variants are admitted on macOS arm64 CPU and Metal and on Linux and
+Windows x64 CPU and Vulkan. Classic qualification includes NVIDIA L4 on
+Linux and RTX 2080 (8 GB) on Windows. See the qualification recipe for
+variant-specific results. CPU generation is slow. Check
+`supportsIpAdapter` on the loaded engine for the adapter you supplied.
 
 ```dart
 final engine = await ImageGenerationEngine.load(
@@ -503,7 +507,7 @@ Zero still validates the adapter and encoder and produces the same bytes as
 the equivalent plain request. The runtime reads the two weights on first
 conditioned generation and may keep them until disposal.
 
-Plus, FaceID, other model families or vision encoders, extra weight
+FaceID, other model families or vision encoders, extra weight
 components, and nonqualified hosts throw `LlamaUnsupportedException`.
 Editing, ControlNet, LoRA, hires fix, VAE tiling, circular axes, custom
 sigmas, previews and flow shift cannot be combined with a conditioned

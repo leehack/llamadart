@@ -166,6 +166,41 @@ void main() {
     });
 
     test(
+      'refuses Plus on a classic-only runtime before starting a worker',
+      () async {
+        final classic = await load(model);
+        expect((await classic.capabilities).supportsIpAdapter, isTrue);
+        await classic.dispose();
+
+        driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus();
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('v0.5.0-9'),
+            ),
+          ),
+        );
+        expect(driver.started, hasLength(1));
+      },
+    );
+
+    test('reports the loaded Plus recipe through supportsIpAdapter', () async {
+      driver.status = _available(
+        'CPU\tApple M4',
+        supportsIpAdapterPlusProgramV1: true,
+      );
+      driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus();
+      final engine = await load(model);
+      expect(driver.started.single.ipAdapterPlus, isTrue);
+      expect((await engine.capabilities).supportsIpAdapter, isTrue);
+      await engine.dispose();
+      expect((await engine.capabilities).supportsIpAdapter, isFalse);
+    });
+
+    test(
       'loads and forwards the request through the ordinary entry point',
       () async {
         expect(
@@ -7584,6 +7619,7 @@ StableDiffusionRuntimeStatus _available(
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
   bool supportsIpAdapterProgramV1 = false,
+  bool supportsIpAdapterPlusProgramV1 = false,
   bool supportsVulkanAttentionSplitV1 = false,
   bool supportsSamplingPreviewsV1 = false,
   bool gpuDeviceLost = false,
@@ -7597,6 +7633,7 @@ StableDiffusionRuntimeStatus _available(
   splitsGraphsOnMetal: splitsGraphsOnMetal,
   supportsRequiredLorasV1: supportsRequiredLorasV1,
   supportsIpAdapterProgramV1: supportsIpAdapterProgramV1,
+  supportsIpAdapterPlusProgramV1: supportsIpAdapterPlusProgramV1,
   supportsVulkanAttentionSplitV1: supportsVulkanAttentionSplitV1,
   supportsSamplingPreviewsV1: supportsSamplingPreviewsV1,
 );

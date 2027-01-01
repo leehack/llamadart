@@ -227,6 +227,58 @@ void main() {
     );
 
     test(
+      'probes and dispatches the Plus program independently of classic',
+      () async {
+        const plusConfig = ImageGenerationSessionConfig(
+          files: {'model': '/private/models/model.safetensors'},
+          backend: 'MTL0',
+          threads: 2,
+          ipAdapterFiles: (adapter: adapter, vision: vision),
+          ipAdapterPlus: true,
+        );
+        await runtime.flush();
+        runtime.clearCalls();
+        await expectLater(
+          StableDiffusionImageWorker.start(
+            plusConfig,
+            resolveCalls: runtime.resolver,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('v0.5.0-9'),
+            ),
+          ),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains('sd_dart_ctx_create_v2')),
+        );
+
+        runtime.enableIpAdapterProgram(status: 5, plusStatus: 0);
+        final plus = await StableDiffusionImageWorker.start(
+          plusConfig,
+          resolveCalls: runtime.resolver,
+        );
+        addTearDown(plus.dispose);
+        expect(plus.supportsIpAdapter, isTrue);
+        expect(await plus.generate(adapted(), (_, _) {}), hasLength(1));
+        await runtime.flush();
+        const prefix = 'IP-Adapter program:';
+        final call = runtime
+            .calls('worker')
+            .singleWhere((call) => call.startsWith(prefix));
+        final decoded =
+            jsonDecode(call.substring(prefix.length)) as List<Object?>;
+        expect(decoded.first, 2);
+        expect(decoded.last, containsPair('ip_adapter_path', [0, adapter]));
+        expect(decoded.last, containsPair('ip_vision_path', [0, vision]));
+      },
+    );
+
+    test(
       'forwards every named input and copies and frees both results',
       () async {
         expect(worker.supportsIpAdapter, isTrue);

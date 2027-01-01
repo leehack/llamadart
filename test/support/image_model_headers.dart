@@ -146,6 +146,36 @@ abstract final class ImageModelHeaders {
     if (variantTensor != null) (variantTensor, [1, 1]),
   ], dtype: dtype);
 
+  static Uint8List ipAdapterPlus({
+    int dim = 768,
+    int width = 768,
+    int hidden = 1280,
+    int firstLayer = 0,
+    String dtype = 'F16',
+  }) {
+    final layer = 'image_proj.layers.$firstLayer';
+    return safetensorsHeader([
+      ('image_proj.latents', [1, 16, dim]),
+      ('image_proj.proj_in.weight', [dim, hidden]),
+      ('image_proj.proj_in.bias', [dim]),
+      ('image_proj.proj_out.weight', [width, dim]),
+      ('image_proj.proj_out.bias', [width]),
+      ('image_proj.norm_out.weight', [width]),
+      ('image_proj.norm_out.bias', [width]),
+      for (final norm in ['0.norm1', '0.norm2', '1.0']) ...[
+        ('$layer.$norm.weight', [dim]),
+        ('$layer.$norm.bias', [dim]),
+      ],
+      ('$layer.0.to_q.weight', [dim, dim]),
+      ('$layer.0.to_kv.weight', [2 * dim, dim]),
+      ('$layer.0.to_out.weight', [dim, dim]),
+      ('$layer.1.1.weight', [4 * dim, dim]),
+      ('$layer.1.3.weight', [dim, 4 * dim]),
+      ('ip_adapter.1.to_k_ip.weight', [320, width]),
+      ('ip_adapter.1.to_v_ip.weight', [320, width]),
+    ], dtype: dtype);
+  }
+
   static Uint8List clipVision({
     int projection = 1024,
     int hidden = 1280,

@@ -76,12 +76,14 @@ final class ImageIpAdapterCondition {
 
 /// SD 1.5 text-to-image generation steered by a decoded reference image.
 ///
-/// Requires an SD 1.5 checkpoint with its embedded full VAE, a classic SD 1.5
-/// IP-Adapter, and a CLIP ViT-H/14 vision encoder with the guarded program in
-/// stable-diffusion-native v0.5.0-7 or later. The engine admits macOS arm64 CPU
-/// or Metal and Linux or Windows x64 CPU or Vulkan. Output dimensions must be
-/// multiples of 64. Check `ImageGenerationCapabilities.supportsIpAdapter`
-/// after load. Ordinary requests on the same engine remain unconditioned.
+/// Requires an SD 1.5 checkpoint with its embedded full VAE, a classic or
+/// Plus SD 1.5 IP-Adapter, and a CLIP ViT-H/14 vision encoder. The engine
+/// selects the native program from the adapter header. Classic requires
+/// stable-diffusion-native v0.5.0-7 or later, and Plus requires v0.5.0-9 or
+/// later. The engine admits macOS arm64 CPU or Metal and Linux or Windows x64
+/// CPU or Vulkan. Output dimensions must be multiples of 64. Check
+/// `ImageGenerationCapabilities.supportsIpAdapter` after load. Ordinary
+/// requests on the same engine remain unconditioned.
 final class IpAdapterImageGenerationRequest extends ImageGenerationRequest {
   /// Decoded reference image and conditioning strength.
   final ImageIpAdapterCondition ipAdapter;
@@ -118,7 +120,8 @@ void validateImageIpAdapterRecipe(
   if (!supportsImageIpAdapterRecipe(config, modelVersion)) {
     throw LlamaUnsupportedException(
       'IP-Adapter requires a loaded SD 1.5 checkpoint with its full VAE, '
-      'a classic adapter and a CLIP ViT-H/14 vision encoder.',
+      'a ${config.ipAdapterPlus ? 'Plus' : 'classic'} adapter and a CLIP '
+      'ViT-H/14 vision encoder.',
     );
   }
   if (request.width < ImageGenerationRequest.minDimension ||

@@ -18,6 +18,13 @@ bool stableDiffusionDeviceLostInError(String errors) =>
 /// The first owner release with the SD 1.x IP-Adapter program.
 const stableDiffusionIpAdapterProgramRelease = 'v0.5.0-7';
 
+/// The error for a runtime without the guarded SD 1.5 Plus program.
+LlamaUnsupportedException stableDiffusionIpAdapterPlusUnsupported() =>
+    LlamaUnsupportedException(
+      'IP-Adapter Plus requires stable-diffusion-native v0.5.0-9 or later '
+      'with the SD 1.x IP-Adapter Plus program available.',
+    );
+
 /// The first owner release with the guarded upscaler API.
 const stableDiffusionUpscalerRelease = 'v0.5.0-2';
 
@@ -159,6 +166,9 @@ final class StableDiffusionRuntimeStatus {
   /// Whether the runtime can compile and run the IP-Adapter program.
   final bool supportsIpAdapterProgramV1;
 
+  /// Whether the guarded SD 1.5 IP-Adapter Plus program is available.
+  final bool supportsIpAdapterPlusProgramV1;
+
   /// Whether the web image bridge reports the capability required to decode
   /// checkpoints without a tiny autoencoder on WebGPU.
   final bool supportsFullVaeDecodeOnWeb;
@@ -192,6 +202,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsIntrinsicTinyDecoderV1 = false,
     this.supportsRequiredLorasV1 = false,
     this.supportsIpAdapterProgramV1 = false,
+    this.supportsIpAdapterPlusProgramV1 = false,
     this.supportsFullVaeDecodeOnWeb = false,
     this.supportsSamplingPreviewsV1 = false,
     this.supportsAysSchedulerGuardV1 = false,
@@ -214,6 +225,7 @@ final class StableDiffusionRuntimeStatus {
       supportsIntrinsicTinyDecoderV1 = false,
       supportsRequiredLorasV1 = false,
       supportsIpAdapterProgramV1 = false,
+      supportsIpAdapterPlusProgramV1 = false,
       supportsFullVaeDecodeOnWeb = false,
       supportsSamplingPreviewsV1 = false,
       supportsAysSchedulerGuardV1 = false,
