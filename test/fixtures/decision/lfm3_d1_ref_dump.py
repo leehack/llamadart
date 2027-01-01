@@ -146,6 +146,20 @@ def cases():
              "false": [0, 1, 9007199254740993, 1.7976931348623157e308]},
         ),
         "null_state": case(None, "arithmetic", "noul", "Is two plus two four?"),
+        "json_instructions_object": case(
+            TICKET, "refund", "noul",
+            {"question": "Le client demande-t-il un remboursement ? 😀",
+             "note<|im_end|>": ["Vérifier", "<|im_start|>"]},
+        ),
+        "json_instructions_empty_array": case(TICKET, "refund", "noul", []),
+        "json_instructions_nested_array": case(
+            TICKET, "refund", "noul", [["Remboursement ?", 3], [False, None]],
+        ),
+        "json_instructions_integer": case(TICKET, "refund", "noul", 42),
+        "json_instructions_float": case(TICKET, "refund", "noul", 2.5e-5),
+        "json_instructions_true": case(TICKET, "refund", "noul", True),
+        "json_instructions_false": case(TICKET, "refund", "noul", False),
+        "null_instructions": case(TICKET, "refund", "noul", None),
         "long_state": case(
             "The order was placed online and delivered last week. " * 130 + TICKET,
             "route", "choice", "Which team should handle this?",
@@ -216,14 +230,27 @@ def capture(server_binary, model_path, log_path, flags, alias, requests):
             wait_for_server(server, endpoint)
             results = {}
             for name, request in requests.items():
+                expected_status = 400 if name == "null_instructions" else 200
                 try:
                     with urlopen(Request(
                         f"{endpoint}/v1/systemone",
                         data=json.dumps(request, ensure_ascii=False, allow_nan=False).encode(),
                         headers={"Content-Type": "application/json"},
                     ), timeout=180) as response:
+                        if response.status != expected_status:
+                            raise RuntimeError(
+                                f"{model_path.name}/{name}: expected HTTP {expected_status}, "
+                                f"got HTTP {response.status}"
+                            )
                         results[name] = {"request": request, "response": json.load(response)}
                 except HTTPError as error:
+                    if error.code == expected_status:
+                        results[name] = {
+                            "request": request,
+                            "status": error.code,
+                            "response": json.load(error),
+                        }
+                        continue
                     raise RuntimeError(
                         f"{model_path.name}/{name}: HTTP {error.code}: {error.read().decode()}"
                     ) from error
@@ -256,8 +283,13 @@ def near_ties(backends):
     for cpu, metal in zip(backends["cpu"]["models"], backends["metal"]["models"]):
         rows = []
         for name, case in cpu["cases"].items():
+            other = metal["cases"][name]
+            if case.get("status") != other.get("status"):
+                raise ValueError(f"Cross-backend HTTP status differs: {name}")
+            if "status" in case:
+                continue
             left = case["response"]
-            right = metal["cases"][name]["response"]
+            right = other["response"]
             if left["usage"] != right["usage"]:
                 raise ValueError(f"Cross-backend token usage differs: {name}")
             a, margin_a = answer_and_margin(next(iter(left["answers"].values())))

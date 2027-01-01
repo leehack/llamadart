@@ -121,12 +121,27 @@ void main() {
     }
 
     for (final MapEntry(key: name, value: row) in cases.entries) {
-      final request = requestOf(row as _Json);
-      final result = await engine.systemOne(
+      final caseData = row as _Json;
+      final request = requestOf(caseData);
+      final result = engine.systemOne(
         state: request.state,
         questions: request.questions,
       );
-      compare(result, row['response'] as _Json, name);
+      if (caseData['status'] == 400) {
+        await expectLater(
+          result,
+          throwsA(
+            isA<LlamaDecisionException>().having(
+              (error) => error.message,
+              'message',
+              contains('instructions'),
+            ),
+          ),
+          reason: name,
+        );
+      } else {
+        compare(await result, caseData['response'] as _Json, name);
+      }
     }
     void report() => print(
       'RESULT d1 backend=$backend revision=${model['revision']} '
