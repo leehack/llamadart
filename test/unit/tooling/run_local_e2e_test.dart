@@ -4285,8 +4285,6 @@ dev_dependencies:
           'image-ip-adapter',
           '--model-path',
           '/sd15.safetensors',
-          '--backend',
-          'metal',
           '--dry-run',
         ];
         const environment = {
@@ -4295,23 +4293,35 @@ dev_dependencies:
           'LLAMADART_IP_ADAPTER_NATIVE_RGB': '/orange.ppm',
         };
         final missing = await runLocalE2e(
-          arguments,
+          [...arguments, '--backend', 'metal'],
           projectRoot: '/repo',
           environment: const {},
         );
         expect(missing.exitCode, 64);
         expect(missing.stderr, contains('LLAMADART_SD15_CLIP_VISION'));
-        final ready = await runLocalE2e(
-          arguments,
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-          environment: environment,
-        );
-        expect(ready.exitCode, 0);
-        expect(ready.stdout, contains('test/image_ip_adapter_e2e_test.dart'));
-        expect(ready.stdout, contains('LLAMADART_IP_ADAPTER_DEVICE=metal'));
-        for (final entry in environment.entries) {
-          expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+        for (final backend in ['cpu', 'metal', 'vulkan', 'auto', 'cuda']) {
+          final result = await runLocalE2e(
+            [...arguments, '--backend', backend],
+            projectRoot: '/repo',
+            displayShell: LocalE2eDisplayShell.posix,
+            environment: environment,
+          );
+          if (backend == 'auto' || backend == 'cuda') {
+            expect(result.exitCode, 64, reason: backend);
+          } else {
+            expect(result.exitCode, 0, reason: backend);
+            expect(
+              result.stdout,
+              contains('test/image_ip_adapter_e2e_test.dart'),
+            );
+            expect(
+              result.stdout,
+              contains('LLAMADART_IP_ADAPTER_DEVICE=$backend'),
+            );
+            for (final entry in environment.entries) {
+              expect(result.stdout, contains('${entry.key}=${entry.value}'));
+            }
+          }
         }
       },
     );

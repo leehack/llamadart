@@ -1145,15 +1145,16 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Classic SD 1.5 IP-Adapter on macOS arm64 CPU and Metal: reference '
-        'and strength sensitivity, zero-strength RGB equality, cancellation '
-        'and reuse, direct C parity.',
+        'Classic SD 1.5 IP-Adapter on macOS arm64 CPU/Metal and Linux or Windows '
+        'x64 CPU/Vulkan: reference and strength sensitivity, zero-strength RGB '
+        'equality, cancellation and reuse, direct C parity, and Vulkan defaults.',
     command:
         'LLAMADART_SD15_IP_ADAPTER=<adapter> LLAMADART_SD15_CLIP_VISION=<encoder> '
+        'LLAMADART_IP_ADAPTER_NATIVE_RGB=<reference.ppm> '
         'dart run tool/testing/run_local_e2e.dart --scenario image-ip-adapter '
-        '--model-path <sd15-checkpoint> --backend <cpu|metal>',
+        '--model-path <sd15-checkpoint> --backend <cpu|metal|vulkan>',
     useWhen:
-        'IP-Adapter roles, request validation, sampler defaults or native program mapping change.',
+        'IP-Adapter host or role admission, request validation, sampler defaults or native program mapping change.',
   ),
   TestMatrixRow(
     id: 'image-lora',

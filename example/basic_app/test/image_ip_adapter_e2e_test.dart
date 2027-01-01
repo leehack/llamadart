@@ -17,20 +17,24 @@ void main() {
   final adapter = env['LLAMADART_SD15_IP_ADAPTER'];
   final vision = env['LLAMADART_SD15_CLIP_VISION'];
   final reference = env['LLAMADART_IP_ADAPTER_NATIVE_RGB'];
-  final device = env['LLAMADART_IP_ADAPTER_DEVICE'] == 'metal'
-      ? ComputeDevice.gpu
-      : ComputeDevice.cpu;
+  final backend = env['LLAMADART_IP_ADAPTER_DEVICE'] ?? 'cpu';
+  final device = backend == 'cpu' ? ComputeDevice.cpu : ComputeDevice.gpu;
+  final abi = Abi.current();
+  final compactParity = device == ComputeDevice.cpu && abi != Abi.macosArm64;
+  final paritySize = compactParity ? 64 : 512;
+  final paritySteps = compactParity ? 2 : 12;
   test(
     'SD 1.5 IP-Adapter steers, matches plain generation at zero, and recovers after cancellation',
     () async {
+      final model = ImageGenerationModel(
+        ModelSource.path(checkpoint!),
+        components: [
+          ImageModelComponent.auto(ModelSource.path(vision!)),
+          ImageModelComponent.auto(ModelSource.path(adapter!)),
+        ],
+      );
       final engine = await ImageGenerationEngine.load(
-        ImageGenerationModel(
-          ModelSource.path(checkpoint!),
-          components: [
-            ImageModelComponent.auto(ModelSource.path(vision!)),
-            ImageModelComponent.auto(ModelSource.path(adapter!)),
-          ],
-        ),
+        model,
         params: ImageModelParams(
           device: device,
           threads: 2,
@@ -43,10 +47,12 @@ void main() {
       final caps = await engine.capabilities;
       expect(caps.modelVersion, 'SD 1.x');
       expect(caps.supportsIpAdapter, isTrue);
-      expect(
-        caps.backendName,
-        device == ComputeDevice.cpu ? 'CPU' : startsWith('MTL'),
-      );
+      expect(caps.backendName, switch (backend) {
+        'cpu' => equals('CPU'),
+        'metal' => startsWith('MTL'),
+        'vulkan' => startsWith('Vulkan'),
+        _ => fail('Unsupported IP-Adapter test backend: $backend'),
+      });
 
       final orange = _reference();
       final blue = _reference(blue: true);
@@ -91,12 +97,18 @@ void main() {
               scheduler: scheduler,
             );
 
-      final evidence = <String, Object?>{'backend': caps.backendName};
+      final evidence = <String, Object?>{
+        'backend': caps.backendName,
+        'runtimeVersion': caps.runtimeVersion,
+      };
       Future<Uint8List> render(
         String name,
-        ImageGenerationRequest settings,
-      ) async {
-        final result = (await engine.generateImage(settings)).images.single;
+        ImageGenerationRequest settings, {
+        ImageGenerationEngine? using,
+      }) async {
+        final result = (await (using ?? engine).generateImage(
+          settings,
+        )).images.single;
         expect(
           (result.width, result.height, result.channels),
           (settings.width, settings.height, 3),
@@ -105,21 +117,22 @@ void main() {
         return result.pixels;
       }
 
+      final parityRequest = request(
+        image: orange,
+        prompt: 'a lighthouse',
+        seed: 7,
+        size: paritySize,
+        steps: paritySteps,
+      );
       if (reference != null) {
         final native = File(reference).readAsBytesSync();
-        final header = ascii.encode('P6\n512 512\n255\n');
+        final header = ascii.encode('P6\n$paritySize $paritySize\n255\n');
         expect(native.take(header.length), header);
-        final dart = await render(
-          'nativeParity',
-          request(
-            image: orange,
-            prompt: 'a lighthouse',
-            seed: 7,
-            size: 512,
-            steps: 12,
-          ),
-        );
+        final dart = await render('nativeParity', parityRequest);
         expect(dart, Uint8List.sublistView(native, header.length));
+        if (compactParity) _expectNonConstantRgb(dart);
+        evidence['nativeParitySize'] = paritySize;
+        evidence['nativeParitySteps'] = paritySteps;
       }
 
       final baseline = await render('plain', request());
@@ -212,16 +225,38 @@ void main() {
       expect(await render('plain-after-cancel', request()), baseline);
       await engine.dispose();
       expect((await engine.capabilities).supportsIpAdapter, isFalse);
+      if (backend == 'vulkan') {
+        final defaults = await ImageGenerationEngine.load(
+          model,
+          params: const ImageModelParams(device: ComputeDevice.gpu, threads: 2),
+        );
+        addTearDown(defaults.dispose);
+        final defaultCaps = await defaults.capabilities;
+        expect(defaultCaps.backendName, caps.backendName);
+        expect(defaultCaps.supportsIpAdapter, isTrue);
+        _expectNonConstantRgb(
+          await render('vulkanDefault', parityRequest, using: defaults),
+        );
+        await defaults.dispose();
+      }
       print(jsonEncode(evidence));
     },
     skip:
-        Abi.current() != Abi.macosArm64 ||
+        !const {Abi.macosArm64, Abi.linuxX64, Abi.windowsX64}.contains(abi) ||
         [
           checkpoint,
           adapter,
           vision,
         ].any((path) => path == null || !File(path).existsSync()),
   );
+}
+
+void _expectNonConstantRgb(Uint8List pixels) {
+  // Native output is already quantized; an all-NaN decode can arrive as black.
+  for (var i = 3; i < pixels.length; i++) {
+    if (pixels[i] != pixels[i % 3]) return;
+  }
+  fail('IP-Adapter returned a spatially constant RGB image.');
 }
 
 ImageIpAdapterPixels _reference({bool blue = false}) {

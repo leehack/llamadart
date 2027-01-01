@@ -1263,14 +1263,21 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-controlnet'));
     expect(row.command, contains('LLAMADART_SD15_CONTROLNET='));
   });
-  test('IP-Adapter matrix records macOS native parity', () {
+  test('IP-Adapter matrix records desktop parity and Vulkan defaults', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-ip-adapter');
     expect(row.mode, 'local-only');
     expect(
       row.covers,
-      allOf(contains('macOS arm64 CPU and Metal'), contains('direct C parity')),
+      allOf(
+        contains('macOS arm64 CPU/Metal'),
+        contains('Linux or Windows x64 CPU/Vulkan'),
+        contains('direct C parity'),
+        contains('Vulkan defaults'),
+      ),
     );
     expect(row.command, contains('--scenario image-ip-adapter'));
+    expect(row.command, contains('--backend <cpu|metal|vulkan>'));
+    expect(row.command, contains('LLAMADART_IP_ADAPTER_NATIVE_RGB='));
     expect(
       buildLocalE2eScenarios()
           .singleWhere((s) => s.name == row.id)

@@ -2390,7 +2390,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-ip-adapter',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify classic SD 1.5 IP-Adapter on macOS arm64 CPU or Metal. '
+          'Exercise classic SD 1.5 IP-Adapter on macOS arm64 CPU or Metal, '
+          'or Linux x64 and Windows x64 CPU or Vulkan. '
           'Set LLAMADART_SD15_IP_ADAPTER, LLAMADART_SD15_CLIP_VISION, '
           'and optionally LLAMADART_IP_ADAPTER_NATIVE_RGB for direct C parity.',
       requiresDevice: false,
@@ -6253,12 +6254,12 @@ Future<LocalE2eResult> runLocalE2e(
     if (parsed.modelPath == null ||
         env['LLAMADART_SD15_IP_ADAPTER']?.trim().isNotEmpty != true ||
         env['LLAMADART_SD15_CLIP_VISION']?.trim().isNotEmpty != true ||
-        !const {'cpu', 'metal'}.contains(parsed.backend)) {
+        !const {'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
         stderr:
             '--model-path <sd15-checkpoint>, LLAMADART_SD15_IP_ADAPTER, '
-            'LLAMADART_SD15_CLIP_VISION and --backend cpu|metal are required '
+            'LLAMADART_SD15_CLIP_VISION and --backend cpu|metal|vulkan are required '
             'for image-ip-adapter; see doc/image_ip_adapter.md.\n',
       );
     }
