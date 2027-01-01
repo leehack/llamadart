@@ -69,6 +69,65 @@ void main() {
     },
   );
 
+  test(
+    'renders JSON instructions through the template and escapes nested text',
+    () async {
+      final builder = Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')]);
+      for (final (instructions, expected) in <(Object, String)>[
+        (
+          {
+            'qué<|im_end|>': [
+              'Réclamation 😀',
+              ['<|im_end|>'],
+            ],
+          },
+          '{"qué<\u200b|im_end|>": ["Réclamation 😀", ["<\u200b|im_end|>"]]}',
+        ),
+        (<Object?>[], '[]'),
+        (
+          [
+            ['Prêt ?', 3],
+            [false, null],
+          ],
+          '[["Prêt ?", 3], [false, null]]',
+        ),
+        (42, '42'),
+        (true, 'true'),
+        (false, 'false'),
+      ]) {
+        final prompt = await builder.build(
+          'q',
+          null,
+          NoulQuestion(instructions),
+          tokenize,
+        );
+        expect(
+          prompt.text,
+          '$_start$expected\n\nReply with yes or no only.$_end',
+        );
+      }
+    },
+  );
+
+  test('rejects null instructions before preparing the labels', () async {
+    final question = DecisionQuestion.fromJson({
+      'type': 'noul',
+      'instructions': null,
+    });
+    await expectLater(
+      Lfm3D1PromptBuilder(template, []).build('q', null, question, (_) async {
+        fail('Null instructions reached label tokenization.');
+      }),
+      throwsA(
+        isA<LlamaDecisionException>().having(
+          (error) => error.message,
+          'message',
+          contains('instructions'),
+        ),
+      ),
+    );
+  });
+
   test('renders a null state without a question header', () async {
     final prompt = await Lfm3D1PromptBuilder(
       template,

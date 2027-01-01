@@ -111,7 +111,10 @@ be verified with `ModelLoadOptions.sha256`.
 budget per question. Its default is 2048. Prompts that exceed the allocated
 context limit throw `LlamaContextException`. Score takes 2 to 10 levels
 and choice takes at most 255 options. State may be text, JSON or null.
-JSON state and option descriptions accept finite numbers only. The GGUF must
+LFM3 d1 passes JSON instructions to the System One template in their original
+form, preserving Unicode. Scores for JSON instructions can change from
+versions that passed ASCII-escaped text. Null instructions throw
+`LlamaDecisionException`. JSON inputs accept finite numbers only. The GGUF must
 carry the System One template shared by the qualified text checkpoints.
 
 This path handles text only. WebGPU, LiteRT-LM, unlisted decision families
@@ -393,9 +396,10 @@ maximum; noul confidence is `max(noul, 1 - noul)`. Values are unrounded
 doubles; Laya rounds its JSON to 4 decimals.
 
 The state is sent as text when it is a `String`, and as JSON text otherwise.
-Instructions can be text or a JSON-like value. Laya and LFM3 d1 read non-string
-instructions as `json.dumps(value, ensure_ascii=True)` text. The vLLM d3,
-pplx-decider and Nemotron templates receive the original value. States, criteria, levels and
+Instructions can be text or a JSON-like value. Laya reads non-string
+instructions as `json.dumps(value, ensure_ascii=True)` text. LFM3 d1, vLLM d3,
+pplx-decider and Nemotron templates receive the original JSON value. States,
+criteria, levels and
 descriptions must be JSON-like: `null`, `bool`, `num`, `String`, or a `List`
 or `Map` with `String` keys of such values. A request needs at least one
 question, question ids must be non-empty, and score levels must be non-empty.
@@ -471,7 +475,7 @@ A list of choice labels becomes labels without descriptions, as in Laya.
 and noul `criteria` must be `null` or a map with optional `true` and `false`
 descriptions.
 
-For vLLM d3, pplx-decider and Nemotron, passing a question's `toJson()` output back to
+For LFM3 d1, vLLM d3, pplx-decider and Nemotron, passing a question's `toJson()` output back to
 `DecisionQuestion.fromJson()` can change its prompt and score. `toJson()`
 writes JSON instructions as text, including the string `"null"` for an
 explicit `null`.

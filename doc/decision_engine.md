@@ -58,7 +58,9 @@ For `vllm-d3` and `pplx-decider`, the runner caches the first 255 usable
 single-token letter codes at load and builds each prompt from the GGUF's
 System One template. The runner passes the original JSON instructions to
 Dinja, retaining object and list types, Unicode and Jinja truthiness.
-LFM3 d1 and Laya read the existing ASCII-escaped question text. The
+Laya reads the existing ASCII-escaped question text. LFM3 d1 passes the
+original JSON instruction value through its control-token escaping and
+rejects null instructions before tokenizing the question. The
 llama.cpp request contract allows a null instruction for vLLM d3. A
 pplx-decider question with a null instruction is rejected before scoring.
 Both families reject `{"type": "input_audio"}` instruction objects.

@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dinja/dinja.dart';
 
 import '../exceptions.dart';
-import 'decision_question.dart';
+import 'decision_question_impl.dart';
 import 'python_json.dart';
 
 /// Tokenizes a label without adding or interpreting special tokens.
@@ -65,6 +65,10 @@ final class Lfm3D1PromptBuilder {
     DecisionQuestion question,
     Lfm3D1TokenizeLabel tokenizeLabel,
   ) async {
+    final instructions = decisionInstructionValue(question);
+    if (instructions == null) {
+      throw LlamaDecisionException('LFM3 d1 requires non-null instructions.');
+    }
     final tokenCache = <String, Future<List<int>>>{};
     Future<List<int>> tokenize(String label) =>
         tokenCache.putIfAbsent(label, () => tokenizeLabel(label));
@@ -96,7 +100,7 @@ final class Lfm3D1PromptBuilder {
     final inputs = {
       'id': _break(id),
       'type': _break(question.type.name),
-      'instructions': _break(question.instructions),
+      'instructions': _escape(instructions),
       'state': switch (_escape(state)) {
         null => null,
         String text => text,
