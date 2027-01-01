@@ -41,8 +41,10 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   platforms are untested. The engine reads one text question per pass,
   including in batch and task APIs. Set `DecisionModelParams.maxInputTokens`
   to change the 2048-token default. Check `decisions.info.family` for the model family.
-  Use finite numbers in JSON state and option descriptions. The GGUF carries
-  its System One template. LFM3 d1 requires the qualified text template.
+  Use finite numbers in JSON instructions, state and option descriptions.
+  The GGUF carries its System One template. LFM3 d1 requires the qualified
+  text template, passes the original JSON instructions to it, and rejects
+  null instructions and `input_audio` instruction objects.
   vLLM d3 requires non-causal attention and accepts a null state.
   pplx-decider requires non-null state and supports causal and non-causal
   contexts. Both families pass JSON instructions to the GGUF template. An
@@ -114,7 +116,8 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   `DecisionQuestion.fromJson` when questions are data (Laya's wire format) and
   results leave through `toJson()`; read them with `result.choices`,
   `result.scores` and `result.nouls`.
-- For vLLM d3, pplx-decider and Nemotron, passing a question's `toJson()` output back
+- For LFM3 d1, vLLM d3, pplx-decider and Nemotron, passing a question's
+  `toJson()` output back
   to `DecisionQuestion.fromJson()` can change the prompt and score. `toJson()`
   writes JSON instructions as text, including the string `"null"` for an
   explicit `null`.

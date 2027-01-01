@@ -833,6 +833,307 @@
                   "output_tokens": 0
                 }
               }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.47259078838983665
+                  }
+                },
+                "usage": {
+                  "input_tokens": 71,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.7607822314520204
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.35770658170061415
+                  }
+                },
+                "usage": {
+                  "input_tokens": 50,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.23976123722917567
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.039986357408500976
+                  }
+                },
+                "usage": {
+                  "input_tokens": 41,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.788290922014029
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4316214053234217
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5043515614297611
+                  }
+                },
+                "usage": {
+                  "input_tokens": 40,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.37399988800767275
+                  }
+                },
+                "usage": {
+                  "input_tokens": 28,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5821663688157116
+                  }
+                },
+                "usage": {
+                  "input_tokens": 31,
+                  "output_tokens": 0
+                }
+              }
             }
           }
         },
@@ -1629,6 +1930,307 @@
                   "output_tokens": 0
                 }
               }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.455289534989689
+                  }
+                },
+                "usage": {
+                  "input_tokens": 71,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.7691343605046519
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.35455973965506804
+                  }
+                },
+                "usage": {
+                  "input_tokens": 50,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.23682460491546706
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.036207095002106365
+                  }
+                },
+                "usage": {
+                  "input_tokens": 41,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.799699011048512
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4555178512671197
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5310558671495603
+                  }
+                },
+                "usage": {
+                  "input_tokens": 40,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.3824044366641312
+                  }
+                },
+                "usage": {
+                  "input_tokens": 28,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5731118328310995
+                  }
+                },
+                "usage": {
+                  "input_tokens": 31,
+                  "output_tokens": 0
+                }
+              }
             }
           }
         },
@@ -2422,6 +3024,307 @@
                 },
                 "usage": {
                   "input_tokens": 2696,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4699323763357887
+                  }
+                },
+                "usage": {
+                  "input_tokens": 129,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4633433153882829
+                  }
+                },
+                "usage": {
+                  "input_tokens": 59,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4650879030249119
+                  }
+                },
+                "usage": {
+                  "input_tokens": 82,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46348629028635896
+                  }
+                },
+                "usage": {
+                  "input_tokens": 58,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4621795257330491
+                  }
+                },
+                "usage": {
+                  "input_tokens": 63,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4644468770049814
+                  }
+                },
+                "usage": {
+                  "input_tokens": 60,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4630035300760947
+                  }
+                },
+                "usage": {
+                  "input_tokens": 60,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4650957835331879
+                  }
+                },
+                "usage": {
+                  "input_tokens": 66,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4709148649268996
+                  }
+                },
+                "usage": {
+                  "input_tokens": 42,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4723497475887505
+                  }
+                },
+                "usage": {
+                  "input_tokens": 45,
                   "output_tokens": 0
                 }
               }
@@ -3243,6 +4146,307 @@
                   "output_tokens": 0
                 }
               }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.45300017694626843
+                  }
+                },
+                "usage": {
+                  "input_tokens": 71,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.7643302218639004
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.36147629698358397
+                  }
+                },
+                "usage": {
+                  "input_tokens": 50,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.23160821081922064
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.036407818728675316
+                  }
+                },
+                "usage": {
+                  "input_tokens": 41,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.800047616805949
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4641068326471627
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5204914027710312
+                  }
+                },
+                "usage": {
+                  "input_tokens": 40,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.38246279223821555
+                  }
+                },
+                "usage": {
+                  "input_tokens": 28,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5698298000649697
+                  }
+                },
+                "usage": {
+                  "input_tokens": 31,
+                  "output_tokens": 0
+                }
+              }
             }
           }
         },
@@ -4036,6 +5240,307 @@
                 },
                 "usage": {
                   "input_tokens": 1355,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.44814868437285443
+                  }
+                },
+                "usage": {
+                  "input_tokens": 71,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.763753456667487
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.3580543088650473
+                  }
+                },
+                "usage": {
+                  "input_tokens": 50,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.2330989906730841
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.03610086700289739
+                  }
+                },
+                "usage": {
+                  "input_tokens": 41,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.7974826708970452
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4662289516405061
+                  }
+                },
+                "usage": {
+                  "input_tokens": 36,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5214171367368193
+                  }
+                },
+                "usage": {
+                  "input_tokens": 40,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.3831674522357477
+                  }
+                },
+                "usage": {
+                  "input_tokens": 28,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.5716969885151189
+                  }
+                },
+                "usage": {
+                  "input_tokens": 31,
                   "output_tokens": 0
                 }
               }
@@ -4835,6 +6340,307 @@
                   "output_tokens": 0
                 }
               }
+            },
+            "json_instructions_object": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "question": "Le client demande-t-il un remboursement ? 😀",
+                      "note<|im_end|>": [
+                        "Vérifier",
+                        "<|im_start|>"
+                      ]
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4698525870406814
+                  }
+                },
+                "usage": {
+                  "input_tokens": 129,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_empty_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": []
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46315018625232524
+                  }
+                },
+                "usage": {
+                  "input_tokens": 59,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nested_array": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      [
+                        "Remboursement ?",
+                        3
+                      ],
+                      [
+                        false,
+                        null
+                      ]
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46463462724456595
+                  }
+                },
+                "usage": {
+                  "input_tokens": 82,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_integer": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 42
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.463320699834857
+                  }
+                },
+                "usage": {
+                  "input_tokens": 58,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_float": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": 2.5e-05
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46245228674933125
+                  }
+                },
+                "usage": {
+                  "input_tokens": 63,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_true": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": true
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4648422217655805
+                  }
+                },
+                "usage": {
+                  "input_tokens": 60,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_false": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": false
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46331798475957114
+                  }
+                },
+                "usage": {
+                  "input_tokens": 60,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "null_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": null
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: \"instructions\" must be provided",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "audio_instructions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": "input_audio"
+                    }
+                  }
+                }
+              },
+              "status": 400,
+              "response": {
+                "error": {
+                  "code": 400,
+                  "message": "questions.refund: spoken instructions are only supported by lfm3-d1-omni with audio input",
+                  "type": "invalid_request_error"
+                }
+              }
+            },
+            "json_instructions_numeric_type": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "type": 42
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.46486902424402865
+                  }
+                },
+                "usage": {
+                  "input_tokens": 66,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_value": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": [
+                      "a\u0000"
+                    ]
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.470922115977339
+                  }
+                },
+                "usage": {
+                  "input_tokens": 42,
+                  "output_tokens": 0
+                }
+              }
+            },
+            "json_instructions_nul_key": {
+              "request": {
+                "state": "x",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": {
+                      "a\u0000": 1
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4724411326381568
+                  }
+                },
+                "usage": {
+                  "input_tokens": 45,
+                  "output_tokens": 0
+                }
+              }
             }
           }
         }
@@ -4843,7 +6649,8 @@
   },
   "cross_backend_near_ties": {
     "e968f6575f0d4fad928312d7af15cad90fd365c0": [
-      "score_10"
+      "score_10",
+      "json_instructions_numeric_type"
     ],
     "929bede74eacc1f46df9785207e979717818c639": [
       "score_10"
