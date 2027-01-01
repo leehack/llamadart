@@ -1,0 +1,1 @@
+{%- if decision_part == 'state' -%}<s>[INST]{{ decision_content }}{%- elif decision_part == 'question' -%}{{ decision_content }}[/INST]<SPECIAL_20>{%- else -%}<s>[INST]{{ decision_content }}[/INST]<SPECIAL_20>{%- endif -%}

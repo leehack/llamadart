@@ -1618,7 +1618,7 @@ class BackendDecisionLogitsInfo {
   /// Whether the context uses causal attention.
   final bool isCausal;
 
-  /// Whether the runtime has both guarded decision-label exports.
+  /// Whether the loaded family can use guarded decision-label reads.
   final bool supportsDecisionLabels;
 
   /// Decision label spellings in GGUF order.

@@ -1340,6 +1340,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'decision logits change.',
   ),
   TestMatrixRow(
+    id: 'nemotron-decision-smoke',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Tiny and 8B Nemotron decision GGUFs on macOS arm64 Metal: exact prompt '
+        'usage and chosen labels, scores and probabilities within 1e-5 of '
+        'pinned llama-server, and invalid-request rejection',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'nemotron-decision-smoke --model-path <nemotron.gguf> --backend metal',
+    useWhen:
+        'Nemotron prompt framing, GGUF decision labels, or guarded '
+        'single-GGUF logits change.',
+  ),
+  TestMatrixRow(
     id: 'letter-code-decision-smoke',
     tier: 'targeted',
     mode: 'local-only',

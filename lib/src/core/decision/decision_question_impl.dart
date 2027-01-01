@@ -19,8 +19,8 @@ enum DecisionQuestionType {
 /// a state.
 ///
 /// Instructions are text or a JSON-like value. Laya and LFM3 d1 read
-/// [instructions] as text. The `vllm-d3` and `pplx-decider` templates receive
-/// the original value. Values in criteria,
+/// [instructions] as text. The `vllm-d3`, `pplx-decider` and Nemotron templates
+/// receive the original value. Values in criteria,
 /// levels and noul descriptions must be JSON-like too: `null`, [bool], [num],
 /// [String], or a [List] or [Map] with [String] keys of JSON-like values.
 /// JSON-like inputs are deep-copied into unmodifiable collections.
@@ -61,12 +61,12 @@ sealed class DecisionQuestion {
   /// Follows Laya: a list of choice labels becomes labels without
   /// descriptions, keeping the first of any duplicates, and non-string
   /// `instructions` are exposed as `json.dumps(value)` text with
-  /// `ensure_ascii=True` through [instructions] and [toJson]. The two
-  /// letter-code families receive the original value. An explicit null
-  /// instruction selects the template's default question for `vllm-d3` and
-  /// is rejected by `pplx-decider` when answering.
+  /// `ensure_ascii=True` through [instructions] and [toJson]. vLLM d3,
+  /// pplx-decider and Nemotron receive the original value. An explicit null
+  /// selects the default question on vLLM d3, is accepted by Nemotron, and is
+  /// rejected by pplx-decider when answering.
   /// A map produced by [toJson] has instruction text, so reading it back can
-  /// change the prompt and score for either letter-code family. An explicit
+  /// change the prompt and score for those families. An explicit
   /// null instruction comes back as the string `"null"`.
   ///
   /// Stricter than Laya: score `criteria` must be a list and noul `criteria`
@@ -123,7 +123,7 @@ sealed class DecisionQuestion {
   ///
   /// Writes non-string instructions as ASCII-escaped JSON text, including
   /// `"null"` for an explicit null. Passing this result to [fromJson] can
-  /// change the prompt and score for `vllm-d3` and `pplx-decider`.
+  /// change the prompt and score for vLLM d3, pplx-decider and Nemotron.
   Map<String, Object?> toJson();
 }
 
@@ -168,8 +168,8 @@ final class ChoiceQuestion extends DecisionQuestion {
 
 /// A rating question over ordered [levels].
 ///
-/// Single-GGUF decision models take 2 to 10 levels, bounded by the number
-/// of available label codes on `vllm-d3` and `pplx-decider`.
+/// Nemotron takes 2 to the GGUF label count. Other single-GGUF families
+/// take 2 to 10 levels, bounded by the model's available label codes.
 final class ScoreQuestion extends DecisionQuestion {
   /// Creates a score question with [levels] from lowest to highest.
   ///

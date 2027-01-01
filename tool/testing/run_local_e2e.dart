@@ -2883,6 +2883,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'nemotron-decision-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare Nemotron decision GGUF answers with pinned Metal llama-server references.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/nemotron_decision_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_NEMOTRON_MODEL_PATH': context.modelPath!},
+          description: 'Nemotron decision GGUF Metal parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'letter-code-decision-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5831,6 +5855,20 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           '--model-path and --head-path are required for decision-model-smoke.\n',
     );
+  }
+  if (scenario.name == 'nemotron-decision-smoke') {
+    if (parsed.modelPath == null) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--model-path is required for nemotron-decision-smoke.\n',
+      );
+    }
+    if (parsed.backendProvided && parsed.backend != 'metal') {
+      return const LocalE2eResult(
+        64,
+        stderr: 'nemotron-decision-smoke requires --backend metal.\n',
+      );
+    }
   }
   if (scenario.name == 'lfm3-d1-decision-smoke' ||
       scenario.name == 'letter-code-decision-smoke') {

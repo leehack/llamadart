@@ -8,7 +8,8 @@ import 'decision_family.dart';
 import 'decision_question_impl.dart';
 import 'python_json.dart';
 
-typedef _Tokenizer =
+/// Tokenizes a prompt segment without adding boundary tokens.
+typedef NemotronDecisionTokenizer =
     Future<List<int>> Function(String text, {required bool parseSpecial});
 
 /// A Nemotron prompt before tokenization, with input provenance preserved.
@@ -43,7 +44,7 @@ final class NemotronDecisionPromptBuilder {
   static Future<NemotronDecisionPromptBuilder> load(
     DecisionFamily family,
     BackendDecisionLogitsInfo info,
-    _Tokenizer tokenize,
+    NemotronDecisionTokenizer tokenize,
   ) async {
     final mask = info.maskTokenId;
     if (mask == null || mask < 0 || mask >= info.vocabSize) {
@@ -180,7 +181,7 @@ final class NemotronDecisionPromptBuilder {
   /// Tokenizes template segments and re-encodes control spellings in input.
   Future<List<int>> tokenize(
     NemotronDecisionPrompt prompt,
-    _Tokenizer tokenize,
+    NemotronDecisionTokenizer tokenize,
   ) async {
     final tokens = <int>[];
     Future<void> append(JinjaString rendered) async {

@@ -205,7 +205,9 @@ by default for guarded calls in flight. It allows 250 ms to settle after the
 last guarded call ends, then frees the tracked objects. It knows nothing about
 other native calls:
 
-- An unguarded call on a tracked object (metadata reads, sampler
+- An unguarded call on a tracked object (metadata reads, including Nemotron
+  decision vocabulary attributes, spellings, mask token and trained context
+  length at load, sampler
   construction without a native wrapper, `llama_set_abort_callback`, and on a
   runtime older than `v0.6.0-1` also tokenize, detokenize, sampler accept,
   memory clear and media decode) that is in flight when teardown runs is not protected,

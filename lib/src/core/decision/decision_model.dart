@@ -37,10 +37,12 @@ class DecisionModel {
 
   /// Creates a single-GGUF decision model. Its decision type names its family.
   ///
-  /// Native llama.cpp supports text decisions for `lfm3-d1`, `vllm-d3` and
-  /// `pplx-decider`. The GGUF must contain its System One template. LFM3 d1
-  /// requires the template shared by the qualified text checkpoints.
-  /// These families were validated only on macOS arm64 CPU and Metal.
+  /// Native llama.cpp supports text decisions for `lfm3-d1`, `vllm-d3`,
+  /// `pplx-decider` and `nvidia-nemotron-decision`. The GGUF must contain
+  /// its System One template. LFM3 d1 requires the qualified text template.
+  /// Nemotron requires llamadart-native v1.2.0-8 or later and was validated
+  /// on macOS arm64 Metal. The other families were validated on macOS arm64
+  /// CPU and Metal.
   /// Other native platforms are untested.
   const DecisionModel.gguf(ModelSource model)
     : encoder = model,

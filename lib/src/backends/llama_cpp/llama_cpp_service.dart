@@ -11314,6 +11314,7 @@ class LlamaCppService {
     malloc.free(keyBuf);
     malloc.free(valBuf);
     _addSpecialTokenText(model, metadata);
+    // DecisionEngine reads metadata before asking for decision logits info.
     final architecture = metadata['general.architecture'];
     model._isNemotronDecision =
         metadata['$architecture.decision.type'] ==

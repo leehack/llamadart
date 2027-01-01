@@ -2846,7 +2846,9 @@ external int _wrapperDecisionLabel(
 typedef _DecisionLabelCountNative = Int32 Function(Pointer<llama_model>);
 typedef _DecisionLabelNative =
     Int32 Function(Pointer<llama_model>, Uint32, Pointer<Char>, Int32);
-typedef _DecisionLabelApi = ({
+
+/// The guarded decision-label count and copy-out functions.
+typedef LlamaCppDecisionLabelApi = ({
   int Function(Pointer<llama_model>) count,
   int Function(Pointer<llama_model>, int, Pointer<Char>, int) read,
 });
@@ -2896,7 +2898,7 @@ final class LlamaCppMixedBatchApi {
   final bool Function(Pointer<llama_batch_ext>, int, bool)? setLogitsRow;
 
   /// Optional guarded decision-label count and copy-out.
-  final _DecisionLabelApi? decisionLabels;
+  final LlamaCppDecisionLabelApi? decisionLabels;
 
   /// `llama_get_memory`.
   final llama_memory_t Function(Pointer<llama_context>) getMemory;
@@ -3004,7 +3006,7 @@ final class LlamaCppMixedBatchApi {
       } on ArgumentError {
         setLogitsRow = null;
       }
-      _DecisionLabelApi? decisionLabels;
+      LlamaCppDecisionLabelApi? decisionLabels;
       try {
         decisionLabels = (
           count: resolve('llama_dart_model_decision_label_count')

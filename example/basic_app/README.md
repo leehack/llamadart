@@ -363,6 +363,8 @@ with `result.answerOf(key)`. See the
 for the API. Its
 [single-GGUF example](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
 uses the same question types with vLLM d3 or pplx-decider on native llama.cpp.
+See the [Nemotron example](https://llamadart.leehack.com/docs/guides/decision-models#load-a-nemotron-35-decision-gguf)
+for Nemotron 3.5 Decision on the same API.
 
 ```bash
 dart run bin/llamadart_decision_example.dart

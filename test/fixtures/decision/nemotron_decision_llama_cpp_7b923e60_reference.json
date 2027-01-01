@@ -1,0 +1,1666 @@
+{
+  "commit": "7b923e60af99239b876f33c192b736623ab573cf",
+  "backend": "metal",
+  "flags": [
+    "-c",
+    "4096",
+    "-b",
+    "4096",
+    "-ub",
+    "4096",
+    "-ngl",
+    "99",
+    "-np",
+    "1",
+    "-t",
+    "2"
+  ],
+  "runs": [
+    {
+      "id": "tiny",
+      "sha256": "34e8289ad2384df8877cf69dd43bcbb6c6956119810e3605eb2481850a9687a7",
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "A refund was requested.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Was a refund requested?"
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.491029166395594
+              }
+            },
+            "usage": {
+              "input_tokens": 77,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_described": {
+          "request": {
+            "state": null,
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": null,
+                "criteria": {
+                  "false": {
+                    "ready": false
+                  },
+                  "true": {
+                    "ready": true
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.521734195704398
+              }
+            },
+            "usage": {
+              "input_tokens": 60,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_2": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-1": 0.5003693214877327,
+                  "queue-0": 0.4996306785122673
+                },
+                "confidence": 0.0007386429754654422
+              }
+            },
+            "usage": {
+              "input_tokens": 83,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-0",
+                "probabilities": {
+                  "queue-2": 0.3205046151419368,
+                  "queue-1": 0.33327185152449806,
+                  "queue-0": 0.34622353333356515
+                },
+                "confidence": 0.019335300000347746
+              }
+            },
+            "usage": {
+              "input_tokens": 106,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_33": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-32": {
+                    "order": 32
+                  },
+                  "queue-31": {
+                    "order": 31
+                  },
+                  "queue-30": {
+                    "order": 30
+                  },
+                  "queue-29": {
+                    "order": 29
+                  },
+                  "queue-28": {
+                    "order": 28
+                  },
+                  "queue-27": {
+                    "order": 27
+                  },
+                  "queue-26": {
+                    "order": 26
+                  },
+                  "queue-25": {
+                    "order": 25
+                  },
+                  "queue-24": {
+                    "order": 24
+                  },
+                  "queue-23": {
+                    "order": 23
+                  },
+                  "queue-22": {
+                    "order": 22
+                  },
+                  "queue-21": {
+                    "order": 21
+                  },
+                  "queue-20": {
+                    "order": 20
+                  },
+                  "queue-19": {
+                    "order": 19
+                  },
+                  "queue-18": {
+                    "order": 18
+                  },
+                  "queue-17": {
+                    "order": 17
+                  },
+                  "queue-16": {
+                    "order": 16
+                  },
+                  "queue-15": {
+                    "order": 15
+                  },
+                  "queue-14": {
+                    "order": 14
+                  },
+                  "queue-13": {
+                    "order": 13
+                  },
+                  "queue-12": {
+                    "order": 12
+                  },
+                  "queue-11": {
+                    "order": 11
+                  },
+                  "queue-10": {
+                    "order": 10
+                  },
+                  "queue-9": {
+                    "order": 9
+                  },
+                  "queue-8": {
+                    "order": 8
+                  },
+                  "queue-7": {
+                    "order": 7
+                  },
+                  "queue-6": {
+                    "order": 6
+                  },
+                  "queue-5": {
+                    "order": 5
+                  },
+                  "queue-4": {
+                    "order": 4
+                  },
+                  "queue-3": {
+                    "order": 3
+                  },
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-23",
+                "probabilities": {
+                  "queue-32": 0.026952405980963757,
+                  "queue-31": 0.029216719477682663,
+                  "queue-30": 0.02983974724320987,
+                  "queue-29": 0.026509976902062908,
+                  "queue-28": 0.026370052772906816,
+                  "queue-27": 0.028009780700213434,
+                  "queue-26": 0.026147059206344213,
+                  "queue-25": 0.029131116268018398,
+                  "queue-24": 0.026958044140667953,
+                  "queue-23": 0.04057483826377039,
+                  "queue-22": 0.03246247150908699,
+                  "queue-21": 0.031480669274959426,
+                  "queue-20": 0.034351700502356024,
+                  "queue-19": 0.028843955734036857,
+                  "queue-18": 0.038834085802285756,
+                  "queue-17": 0.0335443084606894,
+                  "queue-16": 0.029640345050411243,
+                  "queue-15": 0.031109525545664506,
+                  "queue-14": 0.0343458463711457,
+                  "queue-13": 0.037808052417469686,
+                  "queue-12": 0.02644258850974826,
+                  "queue-11": 0.03142361131972554,
+                  "queue-10": 0.03192856509573852,
+                  "queue-9": 0.030847680197478723,
+                  "queue-8": 0.020985105648901416,
+                  "queue-7": 0.028619679853410702,
+                  "queue-6": 0.029663776803945337,
+                  "queue-5": 0.031923305861788154,
+                  "queue-4": 0.02450054719292215,
+                  "queue-3": 0.03327475971822549,
+                  "queue-2": 0.026339875026645542,
+                  "queue-1": 0.035179716220249985,
+                  "queue-0": 0.026740086927274274
+                },
+                "confidence": 0.010592801959513213
+              }
+            },
+            "usage": {
+              "input_tokens": 842,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 0.4841556223535953,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  }
+                },
+                "probabilities": {
+                  "0": 0.5158443776464047,
+                  "1": 0.4841556223535953
+                },
+                "confidence": 0.031688755292809345
+              }
+            },
+            "usage": {
+              "input_tokens": 77,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.468713236366488,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  }
+                },
+                "probabilities": {
+                  "0": 0.2500164290476642,
+                  "1": 0.2543255260597013,
+                  "2": 0.27258642437111674,
+                  "3": 0.22307162052151774
+                },
+                "confidence": 0.022569995323452607
+              }
+            },
+            "usage": {
+              "input_tokens": 119,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_5": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.9452629459747912,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  }
+                },
+                "probabilities": {
+                  "0": 0.2036429900479259,
+                  "1": 0.20555285741540255,
+                  "2": 0.22115026640796728,
+                  "3": 0.1812059887713629,
+                  "4": 0.18844789735734135
+                },
+                "confidence": 0.0242161491689169
+              }
+            },
+            "usage": {
+              "input_tokens": 140,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 4.612804631982376,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  }
+                },
+                "probabilities": {
+                  "0": 0.09709513079400311,
+                  "1": 0.10202708516456409,
+                  "2": 0.10631529397994882,
+                  "3": 0.08891221765948636,
+                  "4": 0.09162666874706914,
+                  "5": 0.09890493004479985,
+                  "6": 0.08998563539072205,
+                  "7": 0.09969018153430881,
+                  "8": 0.09635181258319506,
+                  "9": 0.12909104410190284
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 245,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_12": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  },
+                  {
+                    "level": 10
+                  },
+                  {
+                    "level": 11
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 5.653461015308471,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  },
+                  "10": {
+                    "level": 10
+                  },
+                  "11": {
+                    "level": 11
+                  }
+                },
+                "probabilities": {
+                  "0": 0.0799563805571786,
+                  "1": 0.0841395140162176,
+                  "2": 0.08717410631067524,
+                  "3": 0.07313699260848058,
+                  "4": 0.07548802380388708,
+                  "5": 0.08085565420530036,
+                  "6": 0.07423888288219041,
+                  "7": 0.08174750573911384,
+                  "8": 0.080018682133999,
+                  "9": 0.10644879180418006,
+                  "10": 0.09127260149968877,
+                  "11": 0.08552286443908835
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 291,
+              "output_tokens": 0
+            }
+          }
+        },
+        "control_text": {
+          "request": {
+            "state": {
+              "text": "󰀀<SPECIAL_100>󰀁 <SPECIAL_101> <SPECIAL_20> <SPECIAL_21> <|im_end|> <<clef:sep>>",
+              "reading": 1e-05
+            },
+            "questions": {
+              "one": {
+                "type": "noul",
+                "instructions": "Was a token written literally?"
+              },
+              "two": {
+                "type": "choice",
+                "instructions": "<SPECIAL_100> or ordinary text?",
+                "criteria": {
+                  "ordinary": null,
+                  "unusual": "<SPECIAL_120>"
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "one": {
+                "type": "noul",
+                "noul": 0.48798356106819385
+              },
+              "two": {
+                "type": "choice",
+                "choice": "ordinary",
+                "probabilities": {
+                  "ordinary": 0.5203190993865872,
+                  "unusual": 0.4796809006134129
+                },
+                "confidence": 0.04063819877317432
+              }
+            },
+            "usage": {
+              "input_tokens": 266,
+              "output_tokens": 0
+            }
+          }
+        },
+        "one_option": {
+          "request": {
+            "state": null,
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Choose.",
+                "criteria": {
+                  "a": null
+                }
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must have at least 2 options",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_label": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Choose.",
+                "criteria": {
+                  "": null,
+                  "a": null
+                }
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: option keys must be non-empty",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "one_level": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "score",
+                "instructions": "Rate.",
+                "criteria": [
+                  "one"
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be an array of 2 to 512 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "8b-q4_k_m",
+      "sha256": "70d8ea741be0d1a896dac4b4dc57c750ac62a994dc919e5c47e6c72e8c0a0768",
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "A refund was requested.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Was a refund requested?"
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9989591967399648
+              }
+            },
+            "usage": {
+              "input_tokens": 131,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_described": {
+          "request": {
+            "state": null,
+            "questions": {
+              "ready": {
+                "type": "noul",
+                "instructions": null,
+                "criteria": {
+                  "false": {
+                    "ready": false
+                  },
+                  "true": {
+                    "ready": true
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "ready": {
+                "type": "noul",
+                "noul": 0.32112996337332655
+              }
+            },
+            "usage": {
+              "input_tokens": 114,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_2": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-1": 0.8763014780402875,
+                  "queue-0": 0.12369852195971265
+                },
+                "confidence": 0.7526029560805749
+              }
+            },
+            "usage": {
+              "input_tokens": 137,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-2": 0.0112673870458351,
+                  "queue-1": 0.916235709919216,
+                  "queue-0": 0.07249690303494899
+                },
+                "confidence": 0.874353564878824
+              }
+            },
+            "usage": {
+              "input_tokens": 160,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_33": {
+          "request": {
+            "state": {
+              "sku": 1,
+              "case": "refund"
+            },
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": [
+                  "Choose the best queue."
+                ],
+                "criteria": {
+                  "queue-32": {
+                    "order": 32
+                  },
+                  "queue-31": {
+                    "order": 31
+                  },
+                  "queue-30": {
+                    "order": 30
+                  },
+                  "queue-29": {
+                    "order": 29
+                  },
+                  "queue-28": {
+                    "order": 28
+                  },
+                  "queue-27": {
+                    "order": 27
+                  },
+                  "queue-26": {
+                    "order": 26
+                  },
+                  "queue-25": {
+                    "order": 25
+                  },
+                  "queue-24": {
+                    "order": 24
+                  },
+                  "queue-23": {
+                    "order": 23
+                  },
+                  "queue-22": {
+                    "order": 22
+                  },
+                  "queue-21": {
+                    "order": 21
+                  },
+                  "queue-20": {
+                    "order": 20
+                  },
+                  "queue-19": {
+                    "order": 19
+                  },
+                  "queue-18": {
+                    "order": 18
+                  },
+                  "queue-17": {
+                    "order": 17
+                  },
+                  "queue-16": {
+                    "order": 16
+                  },
+                  "queue-15": {
+                    "order": 15
+                  },
+                  "queue-14": {
+                    "order": 14
+                  },
+                  "queue-13": {
+                    "order": 13
+                  },
+                  "queue-12": {
+                    "order": 12
+                  },
+                  "queue-11": {
+                    "order": 11
+                  },
+                  "queue-10": {
+                    "order": 10
+                  },
+                  "queue-9": {
+                    "order": 9
+                  },
+                  "queue-8": {
+                    "order": 8
+                  },
+                  "queue-7": {
+                    "order": 7
+                  },
+                  "queue-6": {
+                    "order": 6
+                  },
+                  "queue-5": {
+                    "order": 5
+                  },
+                  "queue-4": {
+                    "order": 4
+                  },
+                  "queue-3": {
+                    "order": 3
+                  },
+                  "queue-2": {
+                    "order": 2
+                  },
+                  "queue-1": {
+                    "order": 1
+                  },
+                  "queue-0": {
+                    "order": 0
+                  }
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "queue-1",
+                "probabilities": {
+                  "queue-32": 0.00127563848488066,
+                  "queue-31": 0.0015099945415099187,
+                  "queue-30": 0.002138010605718561,
+                  "queue-29": 0.0006263207568325432,
+                  "queue-28": 0.000333090228060112,
+                  "queue-27": 0.0005993637531040008,
+                  "queue-26": 0.0003287092258211877,
+                  "queue-25": 0.0005683281346494623,
+                  "queue-24": 0.00044537895024842874,
+                  "queue-23": 0.0003122176082898321,
+                  "queue-22": 0.0002523124401802042,
+                  "queue-21": 0.0008639414754940564,
+                  "queue-20": 0.000776702082230308,
+                  "queue-19": 0.0004422899127291896,
+                  "queue-18": 0.0003947709485072157,
+                  "queue-17": 0.00046305039021489746,
+                  "queue-16": 0.0005129674246006269,
+                  "queue-15": 0.0008667072570345158,
+                  "queue-14": 0.0006116746605029928,
+                  "queue-13": 0.0008174190407456219,
+                  "queue-12": 0.0007285235924859144,
+                  "queue-11": 0.002691312134345268,
+                  "queue-10": 0.0020750371082668257,
+                  "queue-9": 0.0019837452335840235,
+                  "queue-8": 0.0009422020804883048,
+                  "queue-7": 0.0012955822990002636,
+                  "queue-6": 0.0002569042823649568,
+                  "queue-5": 0.0003130257142745914,
+                  "queue-4": 0.0014532281640563405,
+                  "queue-3": 0.0011047651062099143,
+                  "queue-2": 0.008482973571772615,
+                  "queue-1": 0.8781716218549712,
+                  "queue-0": 0.08636219093682541
+                },
+                "confidence": 0.8743644850379391
+              }
+            },
+            "usage": {
+              "input_tokens": 896,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 0.9521582828774947,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  }
+                },
+                "probabilities": {
+                  "0": 0.0478417171225053,
+                  "1": 0.9521582828774947
+                },
+                "confidence": 0.9043165657549894
+              }
+            },
+            "usage": {
+              "input_tokens": 131,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 1.8044827958758716,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  }
+                },
+                "probabilities": {
+                  "0": 0.003299392598472033,
+                  "1": 0.2518799357384935,
+                  "2": 0.6818591548517254,
+                  "3": 0.06296151681130906
+                },
+                "confidence": 0.6785597622532533
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_5": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 2.197464055661241,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  }
+                },
+                "probabilities": {
+                  "0": 0.0018525631533337279,
+                  "1": 0.07604923935217671,
+                  "2": 0.6501106028074173,
+                  "3": 0.26675676805405985,
+                  "4": 0.0052308266330125626
+                },
+                "confidence": 0.7025226775175591
+              }
+            },
+            "usage": {
+              "input_tokens": 194,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 2.838299266906965,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  }
+                },
+                "probabilities": {
+                  "0": 0.0014908445884821227,
+                  "1": 0.025437996594878328,
+                  "2": 0.35291388398327805,
+                  "3": 0.4299274769184443,
+                  "4": 0.14762234653406991,
+                  "5": 0.03538441841349143,
+                  "6": 0.0033253345792166335,
+                  "7": 0.0022203279031537126,
+                  "8": 0.0007510437757823067,
+                  "9": 0.0009263267092029746
+                },
+                "confidence": 0.7380703644864288
+              }
+            },
+            "usage": {
+              "input_tokens": 299,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_12": {
+          "request": {
+            "state": "Réponse rapide, mais incomplète.",
+            "questions": {
+              "quality": {
+                "type": "score",
+                "instructions": {
+                  "aspect": "helpfulness"
+                },
+                "criteria": [
+                  {
+                    "level": 0
+                  },
+                  {
+                    "level": 1
+                  },
+                  {
+                    "level": 2
+                  },
+                  {
+                    "level": 3
+                  },
+                  {
+                    "level": 4
+                  },
+                  {
+                    "level": 5
+                  },
+                  {
+                    "level": 6
+                  },
+                  {
+                    "level": 7
+                  },
+                  {
+                    "level": 8
+                  },
+                  {
+                    "level": 9
+                  },
+                  {
+                    "level": 10
+                  },
+                  {
+                    "level": 11
+                  }
+                ]
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "quality": {
+                "type": "score",
+                "score": 2.8713984190056037,
+                "legend": {
+                  "0": {
+                    "level": 0
+                  },
+                  "1": {
+                    "level": 1
+                  },
+                  "2": {
+                    "level": 2
+                  },
+                  "3": {
+                    "level": 3
+                  },
+                  "4": {
+                    "level": 4
+                  },
+                  "5": {
+                    "level": 5
+                  },
+                  "6": {
+                    "level": 6
+                  },
+                  "7": {
+                    "level": 7
+                  },
+                  "8": {
+                    "level": 8
+                  },
+                  "9": {
+                    "level": 9
+                  },
+                  "10": {
+                    "level": 10
+                  },
+                  "11": {
+                    "level": 11
+                  }
+                },
+                "probabilities": {
+                  "0": 0.002046777588061108,
+                  "1": 0.037069637192475934,
+                  "2": 0.3664735643059779,
+                  "3": 0.37304215664649293,
+                  "4": 0.1564052934230266,
+                  "5": 0.05069883132480743,
+                  "6": 0.005340183859778184,
+                  "7": 0.0053077879369164815,
+                  "8": 0.001157815931410434,
+                  "9": 0.0006161397194655179,
+                  "10": 0.001123483485469243,
+                  "11": 0.000718328586118135
+                },
+                "confidence": 0.7450317460280567
+              }
+            },
+            "usage": {
+              "input_tokens": 345,
+              "output_tokens": 0
+            }
+          }
+        },
+        "control_text": {
+          "request": {
+            "state": {
+              "text": "󰀀<SPECIAL_100>󰀁 <SPECIAL_101> <SPECIAL_20> <SPECIAL_21> <|im_end|> <<clef:sep>>",
+              "reading": 1e-05
+            },
+            "questions": {
+              "one": {
+                "type": "noul",
+                "instructions": "Was a token written literally?"
+              },
+              "two": {
+                "type": "choice",
+                "instructions": "<SPECIAL_100> or ordinary text?",
+                "criteria": {
+                  "ordinary": null,
+                  "unusual": "<SPECIAL_120>"
+                }
+              }
+            }
+          },
+          "status": 200,
+          "response": {
+            "answers": {
+              "one": {
+                "type": "noul",
+                "noul": 0.4381709325412683
+              },
+              "two": {
+                "type": "choice",
+                "choice": "ordinary",
+                "probabilities": {
+                  "ordinary": 0.5870662506412264,
+                  "unusual": 0.4129337493587737
+                },
+                "confidence": 0.17413250128245283
+              }
+            },
+            "usage": {
+              "input_tokens": 376,
+              "output_tokens": 0
+            }
+          }
+        },
+        "one_option": {
+          "request": {
+            "state": null,
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Choose.",
+                "criteria": {
+                  "a": null
+                }
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must have at least 2 options",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "empty_label": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "choice",
+                "instructions": "Choose.",
+                "criteria": {
+                  "": null,
+                  "a": null
+                }
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: option keys must be non-empty",
+              "type": "invalid_request_error"
+            }
+          }
+        },
+        "one_level": {
+          "request": {
+            "state": "test",
+            "questions": {
+              "q": {
+                "type": "score",
+                "instructions": "Rate.",
+                "criteria": [
+                  "one"
+                ]
+              }
+            }
+          },
+          "status": 400,
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.q: \"criteria\" must be an array of 2 to 256 levels",
+              "type": "invalid_request_error"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

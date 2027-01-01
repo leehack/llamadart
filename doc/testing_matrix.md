@@ -740,6 +740,11 @@ dart run tool/testing/run_local_e2e.dart --scenario decision-model-web-smoke
 dart run tool/testing/run_local_e2e.dart --scenario letter-code-decision-smoke \
   --model-path /path/to/decision.gguf --backend cpu
 
+# Match the pinned tiny or 8B Nemotron GGUF on macOS arm64 Metal.
+# Checks model SHA-256, token usage, answers and invalid requests.
+dart run tool/testing/run_local_e2e.dart --scenario nemotron-decision-smoke \
+  --model-path /path/to/nemotron.gguf --backend metal
+
 dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-mock-smoke
 
 dart run tool/testing/native_inference_benchmark.dart \
