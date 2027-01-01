@@ -11,12 +11,10 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
+import 'fixtures/image_ip_adapter_comparison.dart';
+
 void main() {
   final env = Platform.environment;
-  final checkpoint = env['LLAMADART_SD15_MODEL'];
-  final adapter = env['LLAMADART_SD15_IP_ADAPTER'];
-  final vision = env['LLAMADART_SD15_CLIP_VISION'];
-  final reference = env['LLAMADART_IP_ADAPTER_NATIVE_RGB'];
   final backend = env['LLAMADART_IP_ADAPTER_DEVICE'] ?? 'cpu';
   final device = backend == 'cpu' ? ComputeDevice.cpu : ComputeDevice.gpu;
   final abi = Abi.current();
@@ -26,11 +24,29 @@ void main() {
   test(
     'SD 1.5 IP-Adapter steers, matches plain generation at zero, and recovers after cancellation',
     () async {
+      File input(String key) {
+        final path = env[key];
+        if (path == null || path.trim().isEmpty || !File(path).existsSync()) {
+          fail('IP-Adapter qualification requires an existing file for $key.');
+        }
+        return File(path);
+      }
+
+      final checkpoint = input('LLAMADART_SD15_MODEL');
+      final adapter = input('LLAMADART_SD15_IP_ADAPTER');
+      final vision = input('LLAMADART_SD15_CLIP_VISION');
+      final reference = input('LLAMADART_IP_ADAPTER_NATIVE_RGB');
+      expect(const {
+        Abi.macosArm64,
+        Abi.linuxX64,
+        Abi.windowsX64,
+      }, contains(abi));
+
       final model = ImageGenerationModel(
-        ModelSource.path(checkpoint!),
+        ModelSource.path(checkpoint.path),
         components: [
-          ImageModelComponent.auto(ModelSource.path(vision!)),
-          ImageModelComponent.auto(ModelSource.path(adapter!)),
+          ImageModelComponent.auto(ModelSource.path(vision.path)),
+          ImageModelComponent.auto(ModelSource.path(adapter.path)),
         ],
       );
       final engine = await ImageGenerationEngine.load(
@@ -124,16 +140,14 @@ void main() {
         size: paritySize,
         steps: paritySteps,
       );
-      if (reference != null) {
-        final native = File(reference).readAsBytesSync();
-        final header = ascii.encode('P6\n$paritySize $paritySize\n255\n');
-        expect(native.take(header.length), header);
-        final dart = await render('nativeParity', parityRequest);
-        expect(dart, Uint8List.sublistView(native, header.length));
-        if (compactParity) _expectNonConstantRgb(dart);
-        evidence['nativeParitySize'] = paritySize;
-        evidence['nativeParitySteps'] = paritySteps;
-      }
+      final native = reference.readAsBytesSync();
+      final header = ascii.encode('P6\n$paritySize $paritySize\n255\n');
+      expect(native.take(header.length), header);
+      final parity = await render('nativeParity', parityRequest);
+      expect(parity, Uint8List.sublistView(native, header.length));
+      if (compactParity) expect(hasSpatialRgbVariation(parity), isTrue);
+      evidence['nativeParitySize'] = paritySize;
+      evidence['nativeParitySteps'] = paritySteps;
 
       final baseline = await render('plain', request());
       final conditioned = await render('orange', request(image: orange));
@@ -234,29 +248,31 @@ void main() {
         final defaultCaps = await defaults.capabilities;
         expect(defaultCaps.backendName, caps.backendName);
         expect(defaultCaps.supportsIpAdapter, isTrue);
-        _expectNonConstantRgb(
-          await render('vulkanDefault', parityRequest, using: defaults),
+        final actual = await render(
+          'vulkanDefault',
+          parityRequest,
+          using: defaults,
+        );
+        final unconditioned = await render(
+          'vulkanDefaultUnconditioned',
+          request(
+            prompt: parityRequest.prompt,
+            seed: 7,
+            size: paritySize,
+            steps: paritySteps,
+          ),
+          using: defaults,
+        );
+        evidence['vulkanDefaultMae'] = expectDefaultIpAdapterParity(
+          actual: actual,
+          nativeParity: parity,
+          unconditioned: unconditioned,
         );
         await defaults.dispose();
       }
       print(jsonEncode(evidence));
     },
-    skip:
-        !const {Abi.macosArm64, Abi.linuxX64, Abi.windowsX64}.contains(abi) ||
-        [
-          checkpoint,
-          adapter,
-          vision,
-        ].any((path) => path == null || !File(path).existsSync()),
   );
-}
-
-void _expectNonConstantRgb(Uint8List pixels) {
-  // Native output is already quantized; an all-NaN decode can arrive as black.
-  for (var i = 3; i < pixels.length; i++) {
-    if (pixels[i] != pixels[i % 3]) return;
-  }
-  fail('IP-Adapter returned a spatially constant RGB image.');
 }
 
 ImageIpAdapterPixels _reference({bool blue = false}) {
