@@ -460,12 +460,14 @@ a CLIP ViT-H/14 vision encoder. Pass either adapter in the same component
 slot. The engine selects the guarded program from its header. Classic
 requires stable-diffusion-native v0.5.0-7 or later. Plus requires
 v0.5.0-9 or later and throws `LlamaUnsupportedException` on older runtimes.
+Use Safetensors for the Plus adapter. Classic accepts Safetensors and GGUF.
 
-Both variants are admitted on macOS arm64 CPU and Metal and on Linux and
-Windows x64 CPU and Vulkan. Classic qualification includes NVIDIA L4 on
-Linux and RTX 2080 (8 GB) on Windows. See the qualification recipe for
-variant-specific results. CPU generation is slow. Check
-`supportsIpAdapter` on the loaded engine for the adapter you supplied.
+Both variants admit macOS arm64 CPU and Metal and Linux and Windows x64
+CPU and Vulkan. Classic passed on macOS arm64 CPU and Metal, Linux x64 CPU
+and NVIDIA L4 Vulkan, and Windows x64 CPU and NVIDIA RTX 2080 (8 GB) Vulkan.
+Plus passed on macOS arm64 CPU and Metal with a local native build.
+Linux and Windows Plus qualification is pending. CPU generation is slow.
+Check `supportsIpAdapter` on the loaded engine for the adapter you supplied.
 
 ```dart
 final engine = await ImageGenerationEngine.load(

@@ -888,11 +888,16 @@ void _checkClassicIpAdapter(
   bool gguf,
   String prefix,
 ) {
-  if (tensors.containsKey('${prefix}latents') ||
-      tensors.containsKey('${prefix}proj.0.weight')) {
+  if (tensors.containsKey('${prefix}proj.0.weight')) {
     throw LlamaUnsupportedException(
-      'IP-Adapter Plus and FaceID projections are unsupported. '
-      'Use a classic SD 1.5 IP-Adapter.',
+      'IP-Adapter FaceID projections are unsupported. '
+      'Use a classic or Plus SD 1.5 IP-Adapter.',
+    );
+  }
+  if (tensors.containsKey('${prefix}latents')) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter contains both classic and Plus projections. '
+      'Use a single SD 1.5 IP-Adapter.',
     );
   }
   final width = _imageVectorSize(tensors['${prefix}norm.weight']) ?? 0;
@@ -912,13 +917,9 @@ void _checkClassicIpAdapter(
   _checkIpAdapterWeights(tensors, gguf, prefix);
 }
 
-void _checkPlusIpAdapter(
-  Map<String, ImageModelTensor> tensors,
-  bool gguf,
-  String prefix,
-) {
+void _checkPlusIpAdapter(Map<String, ImageModelTensor> tensors, String prefix) {
   final latents = tensors['${prefix}latents']!.shape;
-  final dim = switch (gguf ? latents.reversed.toList() : latents) {
+  final dim = switch (latents) {
     [1, final int queries, final int width]
         when queries > 0 && width > 0 && width % 64 == 0 =>
       width,
@@ -928,7 +929,7 @@ void _checkPlusIpAdapter(
   bool vector(String name, int length) =>
       _imageVectorSize(tensors['$prefix$name']) == length;
   (int, int)? linear(String name) =>
-      _linearShape(tensors['$prefix$name'], gguf);
+      _linearShape(tensors['$prefix$name'], false);
   LlamaUnsupportedException incompatible() => LlamaUnsupportedException(
     'IP-Adapter Plus needs an SD 1.5 resampler with text width 768 '
     'and CLIP ViT-H/14 hidden width 1280.',
@@ -981,7 +982,7 @@ void _checkPlusIpAdapter(
       })) {
     throw incompatible();
   }
-  _checkIpAdapterWeights(tensors, gguf, prefix);
+  _checkIpAdapterWeights(tensors, false, prefix);
 }
 
 void _checkIpAdapterWeights(
@@ -1641,7 +1642,15 @@ Future<ImageModelAssignment> assignImageModelRoles(
             !tensors.containsKey('${projection}proj.weight') &&
             !tensors.containsKey('${projection}proj.0.weight');
         if (ipAdapterPlus) {
-          _checkPlusIpAdapter(tensors, header.isGguf, projection);
+          // GGUF conversion can drop the singleton latent axis the Plus
+          // native program requires.
+          if (header.isGguf) {
+            throw LlamaUnsupportedException(
+              'IP-Adapter Plus (SD 1.5) does not support GGUF adapters. '
+              'Use the safetensors file.',
+            );
+          }
+          _checkPlusIpAdapter(tensors, projection);
         } else {
           _checkClassicIpAdapter(tensors, header.isGguf, projection);
         }

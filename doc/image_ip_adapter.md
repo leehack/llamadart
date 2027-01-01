@@ -2,8 +2,10 @@
 
 Load a full-VAE SD 1.5 checkpoint with a classic or Plus SD 1.5 IP-Adapter
 and a CLIP ViT-H/14 vision encoder. The adapter header selects the guarded
-native program, so both variants use the same model component and request. Use `ImageModelComponent.auto` for both
-components. Explicit roles also require readable, compatible headers.
+native program, so both variants use the same model component and request.
+Use `ImageModelComponent.auto` for both components. Explicit roles also
+require readable, compatible headers. Classic accepts Safetensors and GGUF
+adapters, and Plus requires the Safetensors adapter file.
 The engine includes all three files in its memory estimate. The native
 program reads the adapter and encoder weights on the first conditioned
 request and can retain both until engine disposal.

@@ -113,8 +113,10 @@ supports classic SD 1.5 and CLIP ViT-H/14 on macOS arm64 CPU or Metal with
 stable-diffusion-native v0.5.0-7 or later. Linux x64 CPU and NVIDIA L4 Vulkan
 and Windows x64 CPU and NVIDIA RTX 2080 (8 GB) Vulkan passed with v0.5.0-8.
 AMD, Intel and integrated Vulkan GPUs are admitted and untested. CPU
-generation is slow. The same hosts and backends admit SD 1.5 Plus with
-stable-diffusion-native v0.5.0-9 or later. Other hosts, backends and Web are refused.
+generation is slow. SD 1.5 Plus requires stable-diffusion-native v0.5.0-9
+or later. Plus passed on macOS arm64 CPU and Metal with a local native
+build. Linux and Windows x64 CPU and Vulkan are admitted for Plus, with
+qualification pending. Other hosts, backends and Web are refused.
 [LoRA adapters](../guides/image-generation-advanced#lora-adapters) support
 SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux and Windows
 x64 CPU or Vulkan with the pinned stable-diffusion-native runtime. Windows
