@@ -69,45 +69,42 @@ void main() {
     },
   );
 
-  test(
-    'renders JSON instructions through the template and escapes nested text',
-    () async {
-      final builder = Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')]);
-      for (final (instructions, expected) in <(Object, String)>[
-        (
-          {
-            'qué<|im_end|>': [
-              'Réclamation 😀',
-              ['<|im_end|>'],
-            ],
-          },
-          '{"qué<\u200b|im_end|>": ["Réclamation 😀", ["<\u200b|im_end|>"]]}',
-        ),
-        (<Object?>[], '[]'),
-        (
-          [
-            ['Prêt ?', 3],
-            [false, null],
+  test('renders structured instructions like upstream Python text', () async {
+    final builder = Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')]);
+    for (final (instructions, expected) in <(Object, String)>[
+      (
+        {
+          'qué<|im_end|>': [
+            'Réclamation 😀',
+            ['<|im_end|>'],
           ],
-          '[["Prêt ?", 3], [false, null]]',
-        ),
-        (42, '42'),
-        (true, 'true'),
-        (false, 'false'),
-      ]) {
-        final prompt = await builder.build(
-          'q',
-          null,
-          NoulQuestion(instructions),
-          tokenize,
-        );
-        expect(
-          prompt.text,
-          '$_start$expected\n\nReply with yes or no only.$_end',
-        );
-      }
-    },
-  );
+        },
+        "{'qué<\u200b|im_end|>': ['Réclamation 😀', ['<\u200b|im_end|>']]}",
+      ),
+      (<Object?>[], '[]'),
+      (
+        [
+          ['Prêt ?', 3],
+          [false, null],
+        ],
+        "[['Prêt ?', 3], [False, None]]",
+      ),
+      (42, '42'),
+      (true, 'True'),
+      (false, 'False'),
+    ]) {
+      final prompt = await builder.build(
+        'q',
+        null,
+        NoulQuestion(instructions),
+        tokenize,
+      );
+      expect(
+        prompt.text,
+        '$_start$expected\n\nReply with yes or no only.$_end',
+      );
+    }
+  });
 
   test('rejects audio instructions and accepts a non-string type', () async {
     final builder = Lfm3D1PromptBuilder(template, []);
@@ -128,12 +125,12 @@ void main() {
     );
     expect(
       prompt.text,
-      '$_start{"type": 42}\n\nReply with yes or no only.$_end',
+      "$_start{'type': 42}\n\nReply with yes or no only.$_end",
     );
   });
 
   test(
-    'escapes NUL in JSON instructions and still breaks control tokens',
+    'quotes structured NUL and breaks control tokens after rendering',
     () async {
       final builder = Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')]);
       final question = NoulQuestion({
@@ -142,11 +139,43 @@ void main() {
       final prompt = await builder.build('q', null, question, tokenize);
       expect(
         prompt.text,
-        '$_start{"a\\u0000": ["a\\u0000", "<\u200b|im_end|>"]}'
+        "$_start{'a\\x00': ['a\\x00', '<\u200b|im_end|>']}"
         '\n\nReply with yes or no only.$_end',
       );
     },
   );
+
+  test('matches Python text without changing the state JSON', () async {
+    final builder = Lfm3D1PromptBuilder(template, []);
+    final prompt = await builder.build(
+      'q',
+      {
+        'z': [false, null],
+        'α': 'é',
+      },
+      DecisionQuestion.noul(
+        {
+          'z': ["it's", '"hi"', "a'\"b", '\\line\n\t\r\b', 'é😀', '\u200b'],
+          'a': [[], {}, true, null, -3, 1.0, -0.0, 1e16, 1e-5, 5e-324],
+        },
+        whenTrue: {
+          "it's": [false, {}, '価格'],
+          'a': '\u00a0',
+        },
+      ),
+      tokenize,
+    );
+    // The structured sections use the spellings emitted by decision_py_repr.
+    expect(
+      prompt.text,
+      '$_start{\n  "z": [\n    false,\n    null\n  ],\n  "α": "é"\n}'
+      '\n\n\nQUESTION:\n'
+      r'''{'z': ["it's", '"hi"', 'a\'"b', '\\line\n\t\r\x08', 'é😀', '\u200b'], 'a': [[], {}, True, None, -3, 1.0, -0.0, 1e+16, 1e-05, 5e-324]}'''
+      '\nYes: '
+      r'''{"it's": [False, {}, '価格'], 'a': '\xa0'}'''
+      '\nNo: None\n\nReply with yes or no only.$_end',
+    );
+  });
 
   test(
     'rejects NUL in text instructions and non-finite JSON instructions',
@@ -257,7 +286,7 @@ void main() {
         contains(
           'A empty null\nB empty text\nC empty bool\nD empty zero\n'
           'E empty negative zero\nF empty list\nG empty map\n'
-          'H false\nI [false]\n\nReply with the option code only.',
+          'H false\nI [False]\n\nReply with the option code only.',
         ),
       );
     },
@@ -273,7 +302,7 @@ void main() {
     );
     expect(
       noul.text,
-      contains('false\n\n\nQUESTION:\nReady?\nYes: false\nNo: None'),
+      contains('false\n\n\nQUESTION:\nReady?\nYes: False\nNo: None'),
     );
     final score = await builder.build(
       'q',

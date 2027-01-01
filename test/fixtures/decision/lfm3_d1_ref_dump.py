@@ -11,7 +11,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-COMMIT = "7b923e60af99239b876f33c192b736623ab573cf"
+COMMIT = "f1abd29bce8675f9c57a8d970e8a520b37f87b2a"
 FLAGS = ["-t", "2", "-tb", "2", "-c", "4096", "-b", "4096", "-ub", "4096",
          "-np", "1"]
 BACKEND_FLAGS = {
@@ -20,12 +20,11 @@ BACKEND_FLAGS = {
     "metal": ["-ngl", "99", "--device", "MTL0"],
 }
 BUILD_FLAGS = [
-    "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF",
-    "-DGGML_BACKEND_DL=OFF", "-DGGML_NATIVE=OFF", "-DGGML_BLAS=OFF",
-    "-DGGML_CPU_KLEIDIAI=OFF", "-DGGML_ACCELERATE=ON", "-DGGML_METAL=ON",
-    "-DGGML_METAL_EMBED_LIBRARY=ON", "-DGGML_METAL_USE_BF16=OFF",
-    "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3",
-    "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON",
+    "-DCMAKE_BUILD_TYPE=Release", "-DGGML_NATIVE=OFF", "-DGGML_METAL=ON",
+    "-DGGML_BLAS=OFF", "-DGGML_ACCELERATE=ON", "-DGGML_METAL_EMBED_LIBRARY=ON",
+    "-DGGML_METAL_USE_BF16=OFF", "-DLLAMA_BUILD_TESTS=OFF",
+    "-DLLAMA_BUILD_SERVER=ON", f"-DLLAMA_BUILD_COMMIT={COMMIT}",
+    "-DLLAMA_BUILD_NUMBER=0",
 ]
 NEAR_TIE_MARGIN = 0.01
 MODELS = [
@@ -312,6 +311,11 @@ def main():
     parser.add_argument("--differential", action="store_true",
                         help="capture seeded JSON cases on the tiny GGUF and CPU")
     args = parser.parse_args()
+    version = subprocess.check_output(
+        [args.server, "--version"], stderr=subprocess.STDOUT, text=True,
+    )
+    if COMMIT not in version:
+        parser.error(f"llama-server must report the exact commit {COMMIT}")
 
     fixture = {"llama_cpp_commit": COMMIT, "cmake_flags": BUILD_FLAGS, "backends": {}}
     for backend in (["cpu"] if args.differential else BACKEND_FLAGS):

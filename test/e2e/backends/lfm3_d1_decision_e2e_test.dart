@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 const _tolerance = 1e-5;
 const _fixturePath =
-    'test/fixtures/decision/lfm3_d1_llama_cpp_7b923e60_reference.json';
+    'test/fixtures/decision/lfm3_d1_llama_cpp_f1abd29b_reference.json';
 
 typedef _Json = Map<String, Object?>;
 
@@ -33,7 +33,7 @@ void main() {
     final fixture = jsonDecode(File(fixturePath).readAsStringSync()) as _Json;
     expect(
       fixture['llama_cpp_commit'],
-      '7b923e60af99239b876f33c192b736623ab573cf',
+      'f1abd29bce8675f9c57a8d970e8a520b37f87b2a',
     );
     final backends = fixture['backends'] as _Json;
     final models = (backends[backend] as _Json)['models'] as List;
