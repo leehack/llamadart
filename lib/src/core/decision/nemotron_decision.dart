@@ -110,7 +110,7 @@ final class NemotronDecisionPromptBuilder {
   ) {
     _family.checkQuestion(question);
     final instructions = decisionInstructionValue(question);
-    if (instructions is Map && instructions['type'] == 'input_audio') {
+    if (isDecisionAudioInstruction(instructions)) {
       throw LlamaUnsupportedException(
         'Nemotron decision models accept text or JSON instructions.',
       );

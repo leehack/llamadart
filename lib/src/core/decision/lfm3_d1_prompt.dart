@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dinja/dinja.dart';
 
 import '../exceptions.dart';
-import 'decision_question.dart';
+import 'decision_question_impl.dart';
 import 'python_json.dart';
 
 /// Tokenizes a label without adding or interpreting special tokens.
@@ -65,6 +65,15 @@ final class Lfm3D1PromptBuilder {
     DecisionQuestion question,
     Lfm3D1TokenizeLabel tokenizeLabel,
   ) async {
+    final instructions = decisionInstructionValue(question);
+    if (instructions == null) {
+      throw LlamaDecisionException('LFM3 d1 requires non-null instructions.');
+    }
+    if (isDecisionAudioInstruction(instructions)) {
+      throw LlamaUnsupportedException(
+        'LFM3 d1 does not support audio instructions. Supply text or JSON.',
+      );
+    }
     final tokenCache = <String, Future<List<int>>>{};
     Future<List<int>> tokenize(String label) =>
         tokenCache.putIfAbsent(label, () => tokenizeLabel(label));
@@ -96,7 +105,8 @@ final class Lfm3D1PromptBuilder {
     final inputs = {
       'id': _break(id),
       'type': _break(question.type.name),
-      'instructions': _break(question.instructions),
+      // The template's tojson filter escapes NUL in structured instructions.
+      'instructions': _escape(instructions, allowNul: instructions is! String),
       'state': switch (_escape(state)) {
         null => null,
         String text => text,
@@ -233,12 +243,12 @@ final class Lfm3D1PromptBuilder {
         : tokens.single;
   }
 
-  Object? _escape(Object? value) {
+  Object? _escape(Object? value, {bool allowNul = false}) {
     switch (value) {
       case String text:
-        return _break(text);
+        return _break(text, allowNul: allowNul);
       case List():
-        return [for (final item in value) _escape(item)];
+        return [for (final item in value) _escape(item, allowNul: allowNul)];
       case Map():
         final escaped = <String, Object?>{};
         for (final MapEntry(:key, value: item) in value.entries) {
@@ -247,7 +257,10 @@ final class Lfm3D1PromptBuilder {
               'LFM3 d1 decision JSON requires string keys.',
             );
           }
-          escaped[_break(key)] = _escape(item);
+          escaped[_break(key, allowNul: allowNul)] = _escape(
+            item,
+            allowNul: allowNul,
+          );
         }
         return escaped;
       case null || bool() || int():
@@ -265,8 +278,8 @@ final class Lfm3D1PromptBuilder {
     }
   }
 
-  String _break(String text) {
-    if (text.contains('\u0000')) {
+  String _break(String text, {bool allowNul = false}) {
+    if (!allowNul && text.contains('\u0000')) {
       throw LlamaDecisionException('LFM3 d1 decision text contains U+0000.');
     }
     return d1Break(text, _spellings);
