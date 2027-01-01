@@ -241,7 +241,7 @@ modalities and speculative strategies before offering them.
   DRY window and temperature. With grammar or thinking budget it assumes one candidate. If no finite
   candidate is guaranteed, it throws `LlamaArgumentException` naming `dryMultiplier` before decoding.
   The defaults pass. `dryMultiplier: 0` ignores the other DRY fields.
-- The pinned llamadart-native `v1.2.0-7` runtime shortlists eligible strict and triggered lazy
+- The pinned llamadart-native `v1.2.0-8` runtime shortlists eligible strict and triggered lazy
   grammars. Greedy chains without typical sampling, XTC, dynatemp or adaptive-p check
   the highest logit first at any `topK`. Stochastic chains can certify `topK` `1..1023`,
   `topP` in `(0, 1)`, or min-p alone. Typical sampling limits certification to top-k.
