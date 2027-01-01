@@ -798,7 +798,7 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-Native `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5` through `v1.2.0-7` each change the
+Native `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5` through `v1.2.0-8` each change the
 runtime build identity. After any of these upgrades, identities saved with the
 preceding build fail `matches()`. Evaluate the prompt again and save a new
 state file.

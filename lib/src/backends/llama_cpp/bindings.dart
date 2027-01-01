@@ -6421,6 +6421,24 @@ external ffi.Pointer<llama_batch_ext> llama_dart_batch_ext_init(
   ffi.Pointer<llama_context> ctx,
 );
 
+@ffi.Native<
+  ffi.Bool Function(ffi.Pointer<llama_batch_ext>, ffi.Int32, ffi.Int32)
+>()
+external bool llama_dart_batch_ext_set_pool_span(
+  ffi.Pointer<llama_batch_ext> batch,
+  int idx,
+  int span,
+);
+
+@ffi.Native<
+  ffi.Bool Function(ffi.Pointer<llama_batch_ext>, ffi.Int32, ffi.Int32)
+>()
+external bool llama_dart_batch_ext_set_pool_span_type(
+  ffi.Pointer<llama_batch_ext> batch,
+  int span,
+  int type,
+);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> llama_dart_build_identity();
 
@@ -6435,6 +6453,9 @@ external int llama_dart_context_attach_threadpool(
   ffi.Pointer<llama_context> ctx,
   int poll,
 );
+
+@ffi.Native<ffi.Uint32 Function(ffi.Pointer<llama_context>)>()
+external int llama_dart_context_n_spans_max(ffi.Pointer<llama_context> ctx);
 
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_control_vector_api_version();
@@ -6651,6 +6672,19 @@ external int llama_dart_fit_params(
 );
 
 @ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<llama_context>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+  )
+>()
+external int llama_dart_get_pool_span_score(
+  ffi.Pointer<llama_context> ctx,
+  int span,
+  ffi.Pointer<ffi.Float> out_score,
+);
+
+@ffi.Native<
   ggml_backend_buffer_t Function(ffi.Pointer<ggml_context>, ggml_backend_t)
 >()
 external ggml_backend_buffer_t llama_dart_ggml_backend_alloc_ctx_tensors(
@@ -6778,6 +6812,26 @@ external ffi.Pointer<ffi.Char> llama_dart_last_error();
 
 @ffi.Native<ffi.Bool Function(llama_memory_t, ffi.Bool)>()
 external bool llama_dart_memory_clear(llama_memory_t mem, bool data);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<llama_model>,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Char>,
+    ffi.Int32,
+  )
+>()
+external int llama_dart_model_decision_label(
+  ffi.Pointer<llama_model> model,
+  int index,
+  ffi.Pointer<ffi.Char> out_buf,
+  int out_capacity,
+);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
+external int llama_dart_model_decision_label_count(
+  ffi.Pointer<llama_model> model,
+);
 
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_model_fd_api_version();
@@ -13297,6 +13351,49 @@ enum llama_dart_openvino_status {
     16 => LLAMA_DART_OPENVINO_FOREIGN_RUNTIME,
     _ => throw ArgumentError(
       'Unknown value for llama_dart_openvino_status: $value',
+    ),
+  };
+}
+
+enum llama_dart_pool_span_score_status {
+  LLAMA_DART_POOL_SPAN_SCORE_STATUS_OK(0),
+  LLAMA_DART_POOL_SPAN_SCORE_STATUS_INVALID_ARGUMENT(-1),
+  LLAMA_DART_POOL_SPAN_SCORE_STATUS_UNSUPPORTED(-2),
+  LLAMA_DART_POOL_SPAN_SCORE_STATUS_MISSING(-3);
+
+  final int value;
+  const llama_dart_pool_span_score_status(this.value);
+
+  static llama_dart_pool_span_score_status fromValue(int value) =>
+      switch (value) {
+        0 => LLAMA_DART_POOL_SPAN_SCORE_STATUS_OK,
+        -1 => LLAMA_DART_POOL_SPAN_SCORE_STATUS_INVALID_ARGUMENT,
+        -2 => LLAMA_DART_POOL_SPAN_SCORE_STATUS_UNSUPPORTED,
+        -3 => LLAMA_DART_POOL_SPAN_SCORE_STATUS_MISSING,
+        _ => throw ArgumentError(
+          'Unknown value for llama_dart_pool_span_score_status: $value',
+        ),
+      };
+}
+
+enum llama_dart_pool_span_type {
+  LLAMA_DART_POOL_SPAN_TYPE_DEFAULT(0),
+  LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_NOUL(1),
+  LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_CHOICE(2),
+  LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_SCORE(3),
+  LLAMA_DART_POOL_SPAN_TYPE_DECISION_OPTION(4);
+
+  final int value;
+  const llama_dart_pool_span_type(this.value);
+
+  static llama_dart_pool_span_type fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_POOL_SPAN_TYPE_DEFAULT,
+    1 => LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_NOUL,
+    2 => LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_CHOICE,
+    3 => LLAMA_DART_POOL_SPAN_TYPE_DECISION_QUESTION_SCORE,
+    4 => LLAMA_DART_POOL_SPAN_TYPE_DECISION_OPTION,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_pool_span_type: $value',
     ),
   };
 }
