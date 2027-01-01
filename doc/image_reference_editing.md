@@ -121,20 +121,37 @@ output. The RGB MAE must be below 12 overall and below 48 in every 32×32
 tile. An edit must also be closer than half the distance from the
 oracle to the plain generation and unedited inputs. The Metal one-reference
 flash-off control measured 0.006 overall and 0.021 in the worst tile.
-The run checks
-composition and reference order, renders three and four references,
+The run checks composition and reference order, renders three and four references,
 and checks deterministic repeat, cancellation, reuse, reload and typed
 refusals. Keep default memory placement on both hosts. Auto-fit can stream
 weights through host RAM.
 
-| GPU | Gate | Hardware result |
-| --- | --- | --- |
-| Linux x64 NVIDIA L4, 24 GB | 512×512 with 1–4 references | Not run |
-| Windows x64 NVIDIA RTX 2080, 8 GB | 512×512 with 1–4 references | Not run |
+Both hosts passed the 512×512 gate with one to four references on
+stable-diffusion-native v0.5.0-8 at
+`2a858e82272ec3594d9c69d379366632c34a5a5e` ([PR #3512](https://github.com/leehack/llamadart/pull/3512)).
+Default Dart and C++ RGB matched byte for byte for the one- and two-reference
+cases. The flash-off MAE is measured with one reference.
 
-On the L4, run `--scenario image-flux2-klein-reference-1024-timing
---backend vulkan` for a separate 1024×1024 one-reference timing run. It contributes performance evidence
-only. AMD, Intel and integrated Vulkan GPUs are admitted and untested.
+| Host and driver | C++ / Dart wall time | Flash-off MAE, overall / worst tile | Peak VRAM |
+| --- | ---: | ---: | ---: |
+| Linux x64 NVIDIA L4, 23,034 MiB, 580.196.11 | 23 / 187 s | 0.092148 / 0.196940 | 6,221 MiB |
+| Windows x64 NVIDIA RTX 2080, 8 GB, 621.47 | 81 / 240 s | 0.1001 / 0.2620 | 7,558 MiB total |
+
+| Host | One-reference RGB SHA-256 | Two-reference RGB SHA-256 |
+| --- | --- | --- |
+| Linux L4 | `5f0c6d541b5d2c511d766cebb46cd875e1a526418e2e8224b8cdab96fa72dd9e` | `c1ad4ac50e5692e1ceabcda8ce5a52c1757bfe02d7d5d86cdf13eef0eae7dfab` |
+| Windows RTX 2080 | `9b8aa45b7155f4bf0e72f3c9b63aef8bdb9b800b1967411bfd3fa61ef0bf956b` | `66f2d1b71778d47be8d72281dca68eb9b98c28eed909744f8df551c4f54879e6` |
+
+On both hosts, reversing the two references produced two red circles.
+The three-reference output dropped the blue square. Windows peak VRAM
+includes about 840 MiB used by other programs. Windows recorded no Event
+4101 or `nvlddmkm` events, and MSVC 19.44.35223 built the reference
+without warnings.
+
+The optional L4 run, `--scenario image-flux2-klein-reference-1024-timing
+--backend vulkan`, rendered one 1024×1024 one-reference edit in 16.209 s
+and peaked at 7,699 MiB VRAM. It measured performance only.
+AMD, Intel and integrated Vulkan GPUs are admitted and untested.
 
 ## FLUX.1 Kontext on the current runtime
 

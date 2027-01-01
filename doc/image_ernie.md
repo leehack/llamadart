@@ -161,14 +161,32 @@ Set `LLAMADART_ERNIE_NATIVE_DIR` to the output directory and substitute
 512×512 fox and 1024×1024 cat RGB files. Dart compares the default renders
 and the 512×512 flash-attention-off control with the C++ outputs. Initial
 Vulkan limits are RGB MAE below 12 overall and below 48 in every 32×32
-tile. The Metal flash-off control measured 1.91 overall and 32.49 in the
-worst tile. Recheck the margin on Vulkan. Keep the default 512×512
-repeats byte-identical.
+tile. Keep the default 512×512 repeats byte-identical.
 
-| GPU | Required sizes | Hardware result |
+### Observed Vulkan runs
+
+Both sizes passed on stable-diffusion-native v0.5.0-8 at
+`2a858e82272ec3594d9c69d379366632c34a5a5e` ([PR #3512](https://github.com/leehack/llamadart/pull/3512)).
+Default Dart and direct C++ RGB matched exactly at 512×512 and 1024×1024
+on each host. The flash-off MAE is measured at 512×512.
+
+| Host and driver | C++ / Dart wall time | Flash-off MAE, overall / worst tile | Peak VRAM |
+| --- | ---: | ---: | ---: |
+| Linux x64 NVIDIA L4, 23,034 MiB, 580.196.11 | 82 / 306 s | 2.9651 / 16.5394 | 9,698 MiB |
+| Windows x64 NVIDIA RTX 2080, 8 GB, 621.47 | 126 / 290 s | 3.9122 / 23.0977 | 7,633 MiB total |
+
+| Host | Fox 512×512 RGB SHA-256 | Cat sign 1024×1024 RGB SHA-256 |
 | --- | --- | --- |
-| Linux x64 NVIDIA L4, 24 GB | 512×512 and 1024×1024 | Not run |
-| Windows x64 NVIDIA RTX 2080, 8 GB | 512×512 and 1024×1024 if memory permits | Not run |
+| Linux L4 | `89548a6205c3260671ed2f57cfa99340d6118d9a3a0f4216fe67cc8a7bbf0894` | `04c45a94c51b525ee0c5199ea6a4e0db2791dddde4f9d0461053eb8fc77eefe1` |
+| Windows RTX 2080 | `4e5bf7dec2ca5df7bdc6ad319035bede44bc7e1e4a2419343c208e36458f89f1` | `9ec6bbc55a2ebf6950aba5ec06b8cc581f42932916bda36c31294af95a80f455` |
+
+ERNIE needed nearly all the available VRAM on the 8 GB RTX 2080. The
+7,633 MiB peak includes about 840 MiB used by other programs. The
+1024×1024 render fit, so the OOM fallback and same-engine recovery after
+OOM were untested. Windows recorded no Event 4101 or `nvlddmkm`
+events. MSVC 19.44.35223 built the reference without warnings.
+Both runs skipped the optional wrong-VAE and wrong-TAESD refusals because
+those files were unavailable.
 
 Start with both sizes. If the 8 GB run runs out of memory at 1024×1024,
 regenerate the C++ oracle with final argument `512` and run Dart with
@@ -183,8 +201,9 @@ Timeouts, device loss and driver resets fail the run.
 ## Qualification limits
 
 Qualification covers only the pinned Turbo Q4_K_M text-to-image recipe
-on macOS arm64 Metal. Linux and Windows x64 Vulkan have qualification
-scenarios awaiting hardware results. Base, other quantizations, BF16 and
-FP8 transformers, TAESD, CPU, other GPU backends and Web are unqualified. The Web image runtime refuses this split recipe.
+on macOS arm64 Metal, Linux x64 NVIDIA L4 Vulkan and Windows x64 NVIDIA
+RTX 2080 Vulkan. Base, other quantizations, BF16 and FP8 transformers,
+TAESD, CPU, other GPU backends and Web are unqualified. The Web image
+runtime refuses this split recipe.
 Image editing, reference editing, ControlNet, IP-Adapter, hires fix, VAE
 tiling, seamless textures, sampling previews, LoRA and AYS are unavailable.

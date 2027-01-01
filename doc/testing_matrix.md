@@ -2070,8 +2070,10 @@ encoder and FLUX.2 VAE on macOS arm64 Metal or Linux and Windows x64
 Vulkan. It checks direct C++ RGB at 512×512 and 1024×1024, repeat,
 cancellation, reuse, reload and typed refusals. Vulkan also compares a
 512×512 flash-attention-off control with direct C++. The 512-only parity
-run requires explicit 1024×1024 OOM evidence and same-engine 512×512 recovery on a
-GPU with at most 8 GiB.
+run requires explicit 1024×1024 OOM evidence and same-engine 512×512
+recovery on a GPU with at most 8 GiB. Both sizes passed on the Linux L4
+and Windows RTX 2080. ERNIE needed nearly all available VRAM on the 8 GB
+card, and the OOM fallback was untested.
 See [the pinned files and run command](image_ernie.md).
 
 ### Qwen Image 2.1 Turbo text-to-image
@@ -2098,7 +2100,9 @@ FLUX.2 klein distilled 4B on macOS arm64 Metal or Linux and Windows x64
 Vulkan. It compares one- and two-reference 512×512 renders against
 independent C++ and checks composition, order, cancellation, reuse, reload
 and typed refusals. Vulkan also compares a one-reference flash-attention-off
-render with direct C++. The separate Linux 1024×1024 timing run is optional. See [the run procedure](image_reference_editing.md#reproduce-the-flux2-qualification).
+render with direct C++. Both Vulkan hosts passed the 512×512 suite. The
+separate optional L4 run measured a 16.209 s one-reference render at
+1024×1024. See [the run procedure](image_reference_editing.md#reproduce-the-flux2-qualification).
 
 `image-reference-editing` loads FLUX.1 Kontext [dev] on macOS Metal with
 v0.4.0 and checks that the capability is disabled and the fixed reference
