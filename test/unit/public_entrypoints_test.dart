@@ -26,6 +26,7 @@ const _engineHooks = <String>{
   'modelHandle',
   'runDecisionBackend',
   'runDecisionLogitsBackend',
+  'runDecisionPoolSpanScoresBackend',
   'startStreamingSpeechToTextBackend',
   'synthesizeTextToSpeechBackend',
 };

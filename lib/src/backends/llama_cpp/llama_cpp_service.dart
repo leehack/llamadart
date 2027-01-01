@@ -5665,7 +5665,35 @@ class LlamaCppService {
     }
     _requireAdmittedRuntime('Context creation');
     _ensureModelUsable(model);
-    final architecture = _modelArchitecture(modelHandle);
+    params = resolveComputeDeviceParams(
+      params,
+      isAndroid: _isAndroid,
+      abi: _abi,
+      isIosSimulator: _isIosSimulator,
+      isMacosX64: _isMacosX64,
+      platform: _npuOperatingSystem,
+    );
+    final qwen35OnSmallTileVulkan = _isQwen35OnSmallTileAndroidVulkan(
+      modelHandle,
+    );
+    final qwen35VulkanRestricted =
+        qwen35OnSmallTileVulkan && !_ggmlHasSmallMatmulTileFix;
+    if (qwen35VulkanRestricted &&
+        params.microBatchSize > androidVulkanPromptMicroBatchSize) {
+      throw LlamaUnsupportedException(
+        'microBatchSize=${params.microBatchSize} is unavailable. $_qwen35VulkanRestriction',
+      );
+    }
+    String? architecture;
+    try {
+      architecture = _modelArchitecture(modelHandle);
+    } on Object {
+      architecture = _getModelMetadataValue(
+        modelHandle,
+        'general.architecture',
+      );
+      _modelArchitectures[modelHandle] = architecture;
+    }
     final clef = isClefArchitecture(architecture);
     if (ggufDecision && clef && architecture != 'clef') {
       throw LlamaUnsupportedException(
@@ -5684,25 +5712,6 @@ class LlamaCppService {
     if (clef && (reranking || parallelGenerationSlots > 1)) {
       throw LlamaUnsupportedException(
         'Clef models do not support reranking or parallel generation contexts.',
-      );
-    }
-    params = resolveComputeDeviceParams(
-      params,
-      isAndroid: _isAndroid,
-      abi: _abi,
-      isIosSimulator: _isIosSimulator,
-      isMacosX64: _isMacosX64,
-      platform: _npuOperatingSystem,
-    );
-    final qwen35OnSmallTileVulkan = _isQwen35OnSmallTileAndroidVulkan(
-      modelHandle,
-    );
-    final qwen35VulkanRestricted =
-        qwen35OnSmallTileVulkan && !_ggmlHasSmallMatmulTileFix;
-    if (qwen35VulkanRestricted &&
-        params.microBatchSize > androidVulkanPromptMicroBatchSize) {
-      throw LlamaUnsupportedException(
-        'microBatchSize=${params.microBatchSize} is unavailable. $_qwen35VulkanRestriction',
       );
     }
     if (params.speculativeRollbackTokenMax > 0) {
