@@ -523,9 +523,11 @@ across both automatic-selection lifetimes.
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-8`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
-The native llama.cpp bindings require the exact v1.3.0 upstream commit. A
-raw state file from v1.2.0-8 can have the same session version. Compare its
-saved build identity before restoring it. See [model lifecycle](../guides/model-lifecycle).
+The native llama.cpp bindings require the exact v1.3.0 upstream commit.
+Recreate state saved by any earlier release when upgrading to native v1.3.0
+or Web bridge assets v0.1.118. A compatible old raw session still loads
+without an error on either runtime. Compare the saved identity with
+`stateIdentity()` before restoring it. See [model lifecycle](../guides/model-lifecycle).
 
 Web bridge assets `v0.1.90+` support repeated fetch-backed GGUF loads on a
 threaded Wasm core. Fetch-backed loading is opt-in and requires a model origin

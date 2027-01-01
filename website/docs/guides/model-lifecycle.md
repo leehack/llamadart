@@ -803,9 +803,10 @@ runtime build identity. After any of these upgrades, identities saved with the
 preceding build fail `matches()`. Evaluate the prompt again and save a new
 state file.
 
-The upgrade from `v1.2.0-8` to `v1.3.0` also changes the build identity.
-Both builds write session version 11. Compare identities before loading a raw
-session file or bytes, and recreate the cache when they differ.
+Recreate saved state from earlier releases when upgrading to native
+`v1.3.0` or Web bridge assets `v0.1.118`. Both upgrades change the build
+identity and retain session version 11. A compatible old raw session still
+loads without an error. Compare identities before loading a file or bytes.
 
 The earlier `v1.2.0-1` fix changed the V layout when `FlashAttention.auto`
 resolves to disabled. Loading a `v1.2.0` auto-fallback state file directly
