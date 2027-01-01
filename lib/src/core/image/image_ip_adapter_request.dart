@@ -77,8 +77,9 @@ final class ImageIpAdapterCondition {
 /// SD 1.5 text-to-image generation steered by a decoded reference image.
 ///
 /// Requires an SD 1.5 checkpoint with its embedded full VAE, a classic SD 1.5
-/// IP-Adapter, and a CLIP ViT-H/14 vision encoder on macOS arm64 CPU or Metal
-/// with stable-diffusion-native v0.5.0-7 or later. Output dimensions must be
+/// IP-Adapter, and a CLIP ViT-H/14 vision encoder with the guarded program in
+/// stable-diffusion-native v0.5.0-7 or later. The engine admits macOS arm64 CPU
+/// or Metal and Linux or Windows x64 CPU or Vulkan. Output dimensions must be
 /// multiples of 64. Check `ImageGenerationCapabilities.supportsIpAdapter`
 /// after load. Ordinary requests on the same engine remain unconditioned.
 final class IpAdapterImageGenerationRequest extends ImageGenerationRequest {

@@ -106,7 +106,9 @@ on macOS CPU, and SDXL Base with one six-type Union and an explicit control
 type on macOS arm64 Metal or CPU.
 [IP-Adapter](../guides/image-generation-advanced#ip-adapter-image-prompts)
 supports classic SD 1.5 and CLIP ViT-H/14 on macOS arm64 CPU or Metal with
-stable-diffusion-native v0.5.0-7 or later. Other platforms and Web are unqualified.
+stable-diffusion-native v0.5.0-7 or later. Linux and Windows x64 CPU or Vulkan
+are admitted by the engine and pending hardware qualification. Other hosts,
+backends and Web are refused.
 [LoRA adapters](../guides/image-generation-advanced#lora-adapters) support
 SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux and Windows
 x64 CPU or Vulkan with the pinned stable-diffusion-native runtime. Windows

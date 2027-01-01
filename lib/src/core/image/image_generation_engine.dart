@@ -96,8 +96,9 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   final bool supportsControlNet;
 
   /// Whether this engine can generate with a classic SD 1.5 IP-Adapter and
-  /// CLIP ViT-H/14 reference encoder. False before load, after disposal and
-  /// on Web.
+  /// CLIP ViT-H/14 reference encoder. The engine admits macOS arm64 CPU or
+  /// Metal and Linux or Windows x64 CPU or Vulkan with the guarded program.
+  /// False before load, after disposal and on Web.
   final bool supportsIpAdapter;
 
   /// Accepted types for the loaded ControlNet Union. Empty for an ordinary
@@ -850,12 +851,11 @@ class ImageGenerationEngine
     final visionIndex = assignment.roles[ImageModelRole.clipVision];
     final loadsIpAdapter = adapterIndex != null && visionIndex != null;
     if (loadsIpAdapter) {
-      if (platform != 'macos' ||
-          driver.isMacosX64 ||
-          (backendName != 'CPU' && !_isMetal(backendName))) {
+      if (!_supportsIpAdapterHost(driver, backendName)) {
         throw LlamaUnsupportedException(
-          'IP-Adapter is qualified on macOS arm64 CPU and Metal. It is not '
-          'qualified on ${_hostLabel(driver)} with $backendName.',
+          'IP-Adapter requires macOS arm64 (CPU or Metal), Linux x64 or '
+          'Windows x64 (CPU or Vulkan). The current host is '
+          '${_hostLabel(driver)} with $backendName.',
         );
       }
       if (!runtime.supportsIpAdapterProgramV1) {
@@ -2272,6 +2272,21 @@ class ImageGenerationEngine
       (driver.operatingSystem == 'macos'
           ? _isMetal(backendName)
           : backendName.toLowerCase().startsWith('vulkan'));
+
+  static bool _supportsIpAdapterHost(
+    ImageGenerationDriver driver,
+    String backendName,
+  ) {
+    final desktopBackend =
+        backendName == 'CPU' || backendName.toLowerCase().startsWith('vulkan');
+    return switch (driver.operatingSystem) {
+      'macos' when !driver.isMacosX64 =>
+        backendName == 'CPU' || _isMetal(backendName),
+      'linux' when driver.isLinuxX64 => desktopBackend,
+      'windows' when driver.isWindowsX64 => desktopBackend,
+      _ => false,
+    };
+  }
 
   static bool _isMetal(String deviceName) {
     final name = deviceName.toLowerCase();

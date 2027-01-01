@@ -18,10 +18,15 @@ validates the two conditioning files, and the output matches a plain request
 with the same settings. Ordinary requests on the same engine generate
 without reference conditioning.
 
-| Host | Device | Runtime |
+The recipe requires stable-diffusion-native v0.5.0-7 or later with the guarded
+IP-Adapter program.
+
+| Host | Admitted device | Hardware evidence |
 | --- | --- | --- |
-| macOS arm64 | CPU, Metal | stable-diffusion-native v0.5.0-7 or later with the guarded IP-Adapter program |
-| Other native hosts and Web | Unqualified | `LlamaUnsupportedException` |
+| macOS arm64 | CPU, Metal | CPU and Metal qualified. Metal replayed on v0.5.0-8 |
+| Linux x64 | CPU, Vulkan | Pending CPU and Vulkan qualification |
+| Windows x64 | CPU, Vulkan | Pending CPU and Vulkan qualification |
+| Other native hosts and Web | Refused with `LlamaUnsupportedException` | |
 
 The recipe requires one checkpoint with its embedded full VAE. It refuses
 other model families, IP-Adapter Plus, FaceID, alternative vision encoders,
@@ -74,3 +79,63 @@ TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
 
 For Metal, regenerate the reference with `MTL0` and run the Dart scenario
 with `--backend metal`. The test compares exact RGB bytes.
+
+### Linux and Windows x64
+
+Use the published `v0.5.0-8` runtime archive for the host and backend. Select
+the same CPU or Vulkan build via
+`hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` in
+`example/basic_app/pubspec.yaml`. Use the same archive for the reference and
+the Dart test. For CPU, build a scratch copy of the fixture with output sides
+of 64 and two Euler steps. For Vulkan, build the checked-in fixture.
+
+On Linux, build from the repository root with GCC or Clang. Set `$runtime`
+to the extracted archive directory, `$scratch` to a scratch directory and
+`$backend` to `cpu` or `vulkan`.
+
+```sh
+fixtures=example/basic_app/test/fixtures
+source="$fixtures/image_ip_adapter_native_reference.cpp"
+if [ "$backend" = cpu ]; then
+  sed -e 's/nullptr, 512,/nullptr, 64,/g' -e 's/nullptr, 12,/nullptr, 2,/' \
+    -e 's/ != 512/ != 64/g' "$source" > "$scratch/ip-adapter-compact.cpp"
+  source="$scratch/ip-adapter-compact.cpp"
+fi
+c++ -std=c++17 -O2 -I"$runtime/include" -I"$fixtures" -L"$runtime/lib" \
+  -Wl,-rpath,"$runtime/lib" "$source" -lstable-diffusion -o "$scratch/ip-adapter-reference"
+```
+
+On Windows, build from the repository root in the x64 Developer PowerShell
+for Visual Studio, with `$runtime` set to the extracted archive directory
+and `$backend` set to `cpu` or `vulkan`.
+
+```powershell
+$fixtures = 'example/basic_app/test/fixtures'
+$fixture = "$fixtures/image_ip_adapter_native_reference.cpp"
+if ($backend -eq 'cpu') {
+  $source = [IO.File]::ReadAllText((Resolve-Path $fixture).Path)
+  $source = $source.Replace('nullptr, 512,', 'nullptr, 64,').Replace('nullptr, 12,', 'nullptr, 2,').Replace(' != 512', ' != 64')
+  $fixture = "$runtime/ip-adapter-compact.cpp"
+  [IO.File]::WriteAllText($fixture, $source)
+}
+cl.exe /nologo /std:c++17 /O2 /EHsc /DSD_BUILD_SHARED_LIB "/I$runtime\include" "/I$fixtures" `
+  "/Fo$runtime\reference.obj" "/Fe$runtime\lib\ip-adapter-reference.exe" `
+  $fixture "$runtime\lib\stable-diffusion.lib" /link /MACHINE:X64
+```
+
+For CPU, pass `cpu orange.ppm` after the three model files and run the Dart
+scenario with `--backend cpu`. For Vulkan, pass `Vulkan0 orange.ppm` and use
+`--backend vulkan`. The direct comparison uses 512×512 at 12 steps. In each
+case, set `LLAMADART_IP_ADAPTER_NATIVE_RGB` to the matching PPM. Vulkan also
+checks for spatially varied RGB in a second 512×512/12-step render with
+default kernel settings. This catches black or constant output, including
+a wholly NaN decode that converts to a constant RGB image.
+
+### Measured replay
+
+On Apple M4 Max Metal with `v0.5.0-8`, the 512×512 and 12-step direct C RGB
+comparison matched exactly at SHA-256
+`fcbee53f377b60cbd9524bc2801035a80cc6aa5d634b97b3cb117ab14e7b495c`.
+Steering, zero-strength parity across all three sampler cases, cancellation
+and reuse also passed. The runtime archive SHA-256 was
+`75a9f9f463a6ea7925722de7505c511b703bb3017c887b6fc91ee35ab4a0f55f`.

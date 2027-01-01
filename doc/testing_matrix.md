@@ -2008,10 +2008,12 @@ for required inputs and measured scope.
 
 ### SD 1.5 IP-Adapter
 
-`image-ip-adapter` exercises classic SD 1.5 and CLIP ViT-H/14 on macOS arm64
-CPU or Metal. It checks steering, strength, zero-strength RGB equality
-across sampler defaults, cancellation and reuse. Supply the matching native
-`orange.ppm` for the seed-7 direct C comparison. See
+`image-ip-adapter` accepts `--backend cpu|metal|vulkan`. It exercises classic
+SD 1.5 and CLIP ViT-H/14 on macOS arm64 CPU or Metal and on candidate Linux
+and Windows x64 CPU or Vulkan hosts. It checks steering, strength,
+zero-strength RGB equality across sampler defaults, cancellation and reuse.
+Supply the matching native `orange.ppm` for the seed-7 direct C comparison.
+The Vulkan run also renders with default kernel settings. See
 [IP-Adapter qualification](image_ip_adapter.md) for the model digests and
 reproduction commands.
 

@@ -99,7 +99,7 @@ description: >-
   Its size sets the output size. Strength is finite in [0, 2], default 0.9.
   At 0 a Union request still needs a type. Ordinary requests leave out control.
   A ControlNet compute failure throws `LlamaInferenceException`. From v0.5.0-8, unsupported active ControlNet weights fail generation and leave the engine usable. ControlNet I8 weights still work.
-- For classic SD 1.5 IP-Adapter, load the full-VAE checkpoint, adapter and CLIP ViT-H/14 encoder on macOS arm64 CPU/Metal with v0.5.0-7+.
+- Classic SD 1.5 IP-Adapter needs a full-VAE checkpoint, classic adapter, CLIP ViT-H/14 and the v0.5.0-7+ guarded program. macOS arm64 CPU/Metal are qualified. Linux/Windows x64 CPU/Vulkan qualification is pending.
   Check `supportsIpAdapter`, then pass decoded RGB through `ImageIpAdapterPixels.rgb` and `ImageIpAdapterCondition` in `IpAdapterImageGenerationRequest`.
   Reference sides are 1–4096 pixels. Output sides must be multiples of 64. Strength 0–2 defaults to 1. See the [recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ip_adapter.md).
 - For LoRA adapters (`LoraImageGenerationRequest`), see the llamadart-lora skill.
