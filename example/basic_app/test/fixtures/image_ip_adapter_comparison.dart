@@ -33,7 +33,7 @@ double expectDefaultIpAdapterParity({
   final unconditionedMae = _rgbMae(unconditioned, nativeParity);
   // Metal measured 0.38 with defaults and 81.38 without conditioning.
   // Allow cross-kernel drift while requiring a clear margin over plain output.
-  final limit = math.min(12.0, unconditionedMae / 2);
+  final limit = math.min(6.0, unconditionedMae / 2);
   expect(
     mae,
     lessThan(limit),
