@@ -1,5 +1,5 @@
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 30))
+@Timeout(Duration(minutes: 60))
 library;
 
 import 'dart:convert';

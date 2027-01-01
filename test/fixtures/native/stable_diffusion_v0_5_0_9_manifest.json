@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "package": "stable-diffusion-native",
-  "tag": "v0.5.0-8",
+  "tag": "v0.5.0-9",
   "source": {
     "repository": "leehack/stable-diffusion-native",
-    "commit": "31e50c14ca2c15b7cd09b68b3a3a040b9c63a5a6"
+    "commit": "d49497fad07b5628255e768f831ec84e5874db47"
   },
   "upstream": {
     "repository": "leejet/stable-diffusion.cpp",
@@ -30,6 +30,7 @@
       "lora_merge_fp8_refusal.patch",
       "lora_required_v2.patch",
       "lora_variant_cache_bound.patch",
+      "metal_mmap_alignment.patch",
       "mosr_layer_validation.patch",
       "one_step_schedulers.patch",
       "pickle_line_span.patch",
@@ -47,9 +48,9 @@
     {
       "target": "macos-arm64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-macos-arm64-v0.5.0-8.tar.gz",
-      "sha256": "75a9f9f463a6ea7925722de7505c511b703bb3017c887b6fc91ee35ab4a0f55f",
-      "size": 25649985,
+      "file": "stable-diffusion-native-runtime-macos-arm64-v0.5.0-9.tar.gz",
+      "sha256": "5662532279c30d2b6a86d409f74d2e029d7d5446aa66fec43cfff11d16a0f468",
+      "size": 25666065,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -59,9 +60,9 @@
     {
       "target": "macos-arm64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-macos-arm64-v0.5.0-8.tar.gz",
-      "sha256": "5027f5a1602ba64c5ddd68bfff418217f53dbaf4782b1c377feee51632369138",
-      "size": 26121013,
+      "file": "stable-diffusion-native-symbols-macos-arm64-v0.5.0-9.tar.gz",
+      "sha256": "ec70d8c6ef90b64d9a6e49ef52dcef42e52065fe49e5c95bb3460f7f237b1c5d",
+      "size": 26138627,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -71,9 +72,9 @@
     {
       "target": "macos-x64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-macos-x64-v0.5.0-8.tar.gz",
-      "sha256": "dd6e8f29f379cd468996082f058507850ac779f90e2db6e43640997c07730c9b",
-      "size": 25695466,
+      "file": "stable-diffusion-native-runtime-macos-x64-v0.5.0-9.tar.gz",
+      "sha256": "b01ad0918d4ea5c6577c7adc72c4b395884ce4865340e49df9fa30ca96a0ac00",
+      "size": 25712901,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -83,9 +84,9 @@
     {
       "target": "macos-x64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-macos-x64-v0.5.0-8.tar.gz",
-      "sha256": "112bc006b78fce0e696fc92385548d842298a9375569938729fb71412390a008",
-      "size": 26153434,
+      "file": "stable-diffusion-native-symbols-macos-x64-v0.5.0-9.tar.gz",
+      "sha256": "ffb0aed275e41fa8dda28759d51de8b0cdeaa6325fc48a2de7f4f7530362c440",
+      "size": 26171531,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -95,9 +96,9 @@
     {
       "target": "ios-arm64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-ios-arm64-v0.5.0-8.tar.gz",
-      "sha256": "af16c881f9c1e48e5ab8ed6442344d69431cfa8300dfffc559ba77b64ae2f827",
-      "size": 24984521,
+      "file": "stable-diffusion-native-runtime-ios-arm64-v0.5.0-9.tar.gz",
+      "sha256": "8e94fe44c0968995562e40f5622067c986571346e55d048445dc8df70955d3c5",
+      "size": 24999134,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -107,9 +108,9 @@
     {
       "target": "ios-arm64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-ios-arm64-v0.5.0-8.tar.gz",
-      "sha256": "9f733740e2de0466fa345d858ebb6473a0eaceeb0c4d232f6088fd875b2b27c5",
-      "size": 25423155,
+      "file": "stable-diffusion-native-symbols-ios-arm64-v0.5.0-9.tar.gz",
+      "sha256": "70af353e6c71aa09441ccb2aa645d1f1c398bf624ccbd0a1f4ad5fb857b83454",
+      "size": 25443303,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -119,9 +120,9 @@
     {
       "target": "ios-arm64-sim",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-ios-arm64-sim-v0.5.0-8.tar.gz",
-      "sha256": "3d8db8b7db349e1e92733f9e1ed56fda6389cfc75b636445cef39067e9a777fc",
-      "size": 25649629,
+      "file": "stable-diffusion-native-runtime-ios-arm64-sim-v0.5.0-9.tar.gz",
+      "sha256": "bb54c053eb59e021b749e1b8b7f4231cdc79d4788b737ede331786ae9a1a5ce5",
+      "size": 25666247,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -131,9 +132,9 @@
     {
       "target": "ios-arm64-sim",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-ios-arm64-sim-v0.5.0-8.tar.gz",
-      "sha256": "e47914e975859e3a314189e1e1ea613234dc7625ec72b55c7a6ecc5d07426898",
-      "size": 26121231,
+      "file": "stable-diffusion-native-symbols-ios-arm64-sim-v0.5.0-9.tar.gz",
+      "sha256": "f102be9c27edda9e003d23c2f7c142d2ba629d578fc4e34d934959e0c513c11c",
+      "size": 26139112,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -143,9 +144,9 @@
     {
       "target": "ios-x64-sim",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-ios-x64-sim-v0.5.0-8.tar.gz",
-      "sha256": "06fb4eadeb300affe7edd540ac5c3953bb2d0226b9b7d2eca8b5e06cc7131436",
-      "size": 25705174,
+      "file": "stable-diffusion-native-runtime-ios-x64-sim-v0.5.0-9.tar.gz",
+      "sha256": "f8cc4d943eb67d5385a65059bb9cd7c774e8865caa1806983a7604b5a01595b5",
+      "size": 25726119,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -155,9 +156,9 @@
     {
       "target": "ios-x64-sim",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-ios-x64-sim-v0.5.0-8.tar.gz",
-      "sha256": "9b044e2a431d679177080f6c2a762f2061e19ebb2d7b1569ece21636edecbb20",
-      "size": 26160455,
+      "file": "stable-diffusion-native-symbols-ios-x64-sim-v0.5.0-9.tar.gz",
+      "sha256": "9e8e8e9486efc01c5c60784b66f88da0c419827d9b537e2d8c6bac3aaaf3d14a",
+      "size": 26182166,
       "library": "libstable-diffusion.dylib",
       "accelerators": [
         "metal",
@@ -167,9 +168,9 @@
     {
       "target": "android-arm64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-android-arm64-v0.5.0-8.tar.gz",
-      "sha256": "f242c1382d269d3ba8ce18d02b19cd1c406c75764c662a2f263f3689abe80ffc",
-      "size": 18233430,
+      "file": "stable-diffusion-native-runtime-android-arm64-v0.5.0-9.tar.gz",
+      "sha256": "f356d085f058d2aa387fb4329c3d7aa826cbf918da07653d4e48bf1f81336cea",
+      "size": 18256047,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -178,9 +179,9 @@
     {
       "target": "android-arm64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-android-arm64-v0.5.0-8.tar.gz",
-      "sha256": "0079862c1d8c537ed4c8c5017c1f01b48e1f52cdeb6970394028e2edb9be05c5",
-      "size": 102580504,
+      "file": "stable-diffusion-native-symbols-android-arm64-v0.5.0-9.tar.gz",
+      "sha256": "01bcae47b358ecc90387e6622e545d3a4e8ca2eece6da3d6a9fd3377593fa697",
+      "size": 102697764,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -189,9 +190,9 @@
     {
       "target": "linux-x64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-linux-x64-v0.5.0-8.tar.gz",
-      "sha256": "0459e2e562d165ab6156578cb5c5f496e2de041fd251cab31e74e106095e3c29",
-      "size": 19670518,
+      "file": "stable-diffusion-native-runtime-linux-x64-v0.5.0-9.tar.gz",
+      "sha256": "ef49aa4953f463e0b71ef49e7429bccc5dc0e937b5c156620b087242f37a8680",
+      "size": 19682761,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -200,9 +201,9 @@
     {
       "target": "linux-x64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-linux-x64-v0.5.0-8.tar.gz",
-      "sha256": "faab199ed563747d484d572c3fe0eeaf9303ea24580fcbe18b9d9655129d5f39",
-      "size": 20197985,
+      "file": "stable-diffusion-native-symbols-linux-x64-v0.5.0-9.tar.gz",
+      "sha256": "497f3371a810a8e769c984139ad0d2c0899f93f0b694ea3236e9a60e9b3dbbd5",
+      "size": 20211921,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -211,9 +212,9 @@
     {
       "target": "linux-x64-vulkan",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "03ffdc7410b21d4e56fd6a9122352934a7999b62eb4271f6fba076f020e8bd92",
-      "size": 30010823,
+      "file": "stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "d4f321d6d8f7c0537f1e44b56cde76ac7ebdb795005754c4c92bf6da8d4c4a99",
+      "size": 30024947,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "vulkan",
@@ -223,9 +224,9 @@
     {
       "target": "linux-x64-vulkan",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-linux-x64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "21de020a5636a01b2fd49e53577dff50f68bd7164d7eacf11c3a5042cbd8e766",
-      "size": 30624428,
+      "file": "stable-diffusion-native-symbols-linux-x64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "2dcf2d324ff42a75c1533abc7fe0af93516f7f8e9e381ab04cc53bc72ddda556",
+      "size": 30639888,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "vulkan",
@@ -235,9 +236,9 @@
     {
       "target": "linux-arm64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-linux-arm64-v0.5.0-8.tar.gz",
-      "sha256": "969da842905677dc20f936ffcf4305e2e7d2b93b077c5613f2274d1344788f71",
-      "size": 18214555,
+      "file": "stable-diffusion-native-runtime-linux-arm64-v0.5.0-9.tar.gz",
+      "sha256": "92fcc8c16df8f560b26fd5c49d3f713df55b456aad7986b06d4ccbf831f58700",
+      "size": 18230271,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -246,9 +247,9 @@
     {
       "target": "linux-arm64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-linux-arm64-v0.5.0-8.tar.gz",
-      "sha256": "b89f2fb1ff6f795eb82ec1615fba4954d5a42b68ed819e8aba50e05acad52764",
-      "size": 18755298,
+      "file": "stable-diffusion-native-symbols-linux-arm64-v0.5.0-9.tar.gz",
+      "sha256": "f2cc2ba531804065ed0d00ed26ed407cc7e873c61f40409b56db1c81a074779d",
+      "size": 18776667,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "cpu"
@@ -257,9 +258,9 @@
     {
       "target": "linux-arm64-vulkan",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-linux-arm64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "103e644dd443e6e8050e12602099b6478c65a50890a3354fc7e8b1a688d8652e",
-      "size": 28527169,
+      "file": "stable-diffusion-native-runtime-linux-arm64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "51428bdd9baafc811852ff4800bb46c5ecd4db2c37681e4cd0618e3a73e22b3b",
+      "size": 28546639,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "vulkan",
@@ -269,9 +270,9 @@
     {
       "target": "linux-arm64-vulkan",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-linux-arm64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "7394efc428690ac38e7cf678524885e9211ad19ad276057a337cb59c4f1aee28",
-      "size": 29157474,
+      "file": "stable-diffusion-native-symbols-linux-arm64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "9a7f109577fa2408932b9328a46cca6d09adf5e001d829958856458c5a7715de",
+      "size": 29175745,
       "library": "libstable-diffusion.so",
       "accelerators": [
         "vulkan",
@@ -281,9 +282,9 @@
     {
       "target": "windows-x64",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-windows-x64-v0.5.0-8.tar.gz",
-      "sha256": "448a47c1e614a310e8d16a24ecb22e89d881d85ace0371cb6a3a1fb95ab19f35",
-      "size": 16550690,
+      "file": "stable-diffusion-native-runtime-windows-x64-v0.5.0-9.tar.gz",
+      "sha256": "82aad4616599b5facbe18e7e94ef3ad687f2426ba0be407ef2201c97200ebbd9",
+      "size": 16572364,
       "library": "stable-diffusion.dll",
       "libraries": [
         "msvcp140.dll",
@@ -299,9 +300,9 @@
     {
       "target": "windows-x64",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-windows-x64-v0.5.0-8.tar.gz",
-      "sha256": "345575318ab01ed3372ce56a05d0072fd587355d5ee9c66e5707ed270375a0ea",
-      "size": 16234460,
+      "file": "stable-diffusion-native-symbols-windows-x64-v0.5.0-9.tar.gz",
+      "sha256": "ddbbefd698c2af445a97d21d2024c1dd59e1b28a1f9e9c2680a2c0418a68f76a",
+      "size": 16253103,
       "library": "stable-diffusion.dll",
       "accelerators": [
         "cpu"
@@ -310,9 +311,9 @@
     {
       "target": "windows-x64-vulkan",
       "kind": "runtime",
-      "file": "stable-diffusion-native-runtime-windows-x64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "f383617f23e600bd72d668e4ddd32d8ae1e24e5798dc5b2a2cd9182ccd971e04",
-      "size": 29102594,
+      "file": "stable-diffusion-native-runtime-windows-x64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "23d11eca7bfb53189c97d47af87fa0b1f20e7eb3369925810482eebf9acd39b2",
+      "size": 29121715,
       "library": "stable-diffusion.dll",
       "libraries": [
         "msvcp140.dll",
@@ -329,9 +330,9 @@
     {
       "target": "windows-x64-vulkan",
       "kind": "symbols",
-      "file": "stable-diffusion-native-symbols-windows-x64-vulkan-v0.5.0-8.tar.gz",
-      "sha256": "031f3c0c322f913d47364f188ba6546532baffd613b8c0e174716bd9515ffc38",
-      "size": 28782508,
+      "file": "stable-diffusion-native-symbols-windows-x64-vulkan-v0.5.0-9.tar.gz",
+      "sha256": "395602e8ed63b21f86dadd781067ce994b8a8e58647fbd11f1c847156cd09b3f",
+      "size": 28801893,
       "library": "stable-diffusion.dll",
       "accelerators": [
         "vulkan",
@@ -341,9 +342,9 @@
     {
       "target": "apple",
       "kind": "xcframework",
-      "file": "stable-diffusion-native-apple-xcframework-v0.5.0-8.zip",
-      "sha256": "ee5a66b4088d2d14664ea87d25df5442c11dc106754d191a7a65f49ec1287bb3",
-      "size": 128421391,
+      "file": "stable-diffusion-native-apple-xcframework-v0.5.0-9.zip",
+      "sha256": "ada2a5eddfc9892fa1138e5d435eb20cbc3e68abe58abb796fd884bc00c61180",
+      "size": 128504164,
       "library": "stable_diffusion.framework",
       "accelerators": [
         "metal",

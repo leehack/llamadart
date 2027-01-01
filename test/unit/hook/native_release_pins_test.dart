@@ -430,20 +430,25 @@ void main() {
     },
   );
 
-  test('stable_diffusion pins the published v0.5.0-8 release artifacts', () {
+  test('stable_diffusion pins the published v0.5.0-9 release artifacts', () {
     // Exact published owner manifest, independently checked against GitHub
     // asset digests before adoption. This also binds the Apple binary target.
     final manifestBytes = File(
-      'test/fixtures/native/stable_diffusion_v0_5_0_8_manifest.json',
+      'test/fixtures/native/stable_diffusion_v0_5_0_9_manifest.json',
     ).readAsBytesSync();
     expect(
       sha256.convert(manifestBytes).toString(),
-      '486b6a43144142ebb75becd4cc5b5295c304b6ec1a619529551574ba29c74ba2',
+      '4e9bca0a74bdceaf35eb91503fbcdeaba71257aff5ece429bc71202aff64942d',
     );
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     expect(stableDiffusionReleaseTag, manifest['tag']);
     final upstream = manifest['upstream'] as Map<String, dynamic>;
+    expect(
+      manifest['source']['commit'],
+      'd49497fad07b5628255e768f831ec84e5874db47',
+    );
+    expect(stableDiffusionRuntimeCommit, upstream['commit']);
     expect(
       upstream['patches'],
       containsAll([
@@ -498,7 +503,7 @@ void main() {
     final apple = artifacts.singleWhere(
       (artifact) =>
           artifact['file'] ==
-          'stable-diffusion-native-apple-xcframework-v0.5.0-8.zip',
+          'stable-diffusion-native-apple-xcframework-v0.5.0-9.zip',
     );
     final swift = File(
       'packages/llamadart_stable_diffusion_flutter/darwin/'

@@ -465,8 +465,10 @@ Use Safetensors for the Plus adapter. Classic accepts Safetensors and GGUF.
 Both variants admit macOS arm64 CPU and Metal and Linux and Windows x64
 CPU and Vulkan. Classic passed on macOS arm64 CPU and Metal, Linux x64 CPU
 and NVIDIA L4 Vulkan, and Windows x64 CPU and NVIDIA RTX 2080 (8 GB) Vulkan.
-Plus passed on macOS arm64 CPU and Metal with a local native build.
-Linux and Windows Plus qualification is pending. CPU generation is slow.
+Plus passed on Apple M4 Max CPU and Metal, Linux x64 CPU and NVIDIA L4
+Vulkan (driver 580.196.11), and Windows x64 CPU and NVIDIA RTX 2080 (8 GB)
+Vulkan (driver 621.47) on `fa0a8c069`. Active exit during Plus was checked
+on Mac only. CPU generation is slow.
 Check `supportsIpAdapter` on the loaded engine for the adapter you supplied.
 
 ```dart
@@ -551,7 +553,7 @@ if ((await engine.capabilities).supportsLoras) {
 }
 ```
 
-The pinned stable-diffusion-native runtime (`v0.5.0-8`) supports this recipe
+The pinned stable-diffusion-native runtime (`v0.5.0-9`) supports this recipe
 on macOS arm64 (CPU or Metal) and Linux or Windows x64 (CPU or Vulkan).
 Windows Vulkan qualification used v0.5.0-6 on an NVIDIA L4. LoRA on Windows
 with v0.5.0-8 and on AMD or Intel GPUs remains unverified.

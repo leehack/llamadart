@@ -110,7 +110,28 @@ adapter-switching checks.
 | CPU | `b074a38322a8081f84c1547796ef7526341b18d4118968298e2c2293719cfe1a` |
 | Metal | `d477eb3f8432504717cd8762b371bc0b44ce5569dc7d835d7687898b4d5f1f90` |
 
-### Linux and Windows x64
+### Plus parity on Linux and Windows
+
+The tests used llamadart `fa0a8c069` with prepared stable-diffusion-native
+v0.5.0-9 library bytes matched to the release. Both adapters passed native
+RGB parity and lifecycle checks on CPU and Vulkan. The Windows Plus CPU
+run took 27 min 57 s. Active exit during Plus was checked on Mac only.
+
+| Host and backend | Plus RGB SHA-256 | Classic RGB SHA-256 | Default MAE (Plus / classic) |
+| --- | --- | --- | --- |
+| Linux x64 CPU | `34f0260b3d1446c97a01b71cac3a7cfaf136d903e915a20cea8ae2a14edb638d` | `3f3fe9dcfc37801404daf9f6bcca5dd204c315c04e6bb2533d934fa1b82c24b2` | — |
+| Linux x64 NVIDIA L4 Vulkan, driver 580.196.11 | `271e5e3ef9288fb689676f96ac1f915025cbe853bd92e68c15317425b98e3dfb` | `db1480b8824c8ca82f41a4e4e89326f8fb3c195b0b6c556a213ca937feec93ed` | 0.344 / 3.115 |
+| Windows x64 CPU | `7de6e81543edd3552d330418814c239c2ff108ebc1a4f98546df76f6e45c573d` | `2bbcbd3adfdd9257639143d9284b5ccc1988a94bfc9a641f07d92a58f0dc242c` | — |
+| Windows x64 NVIDIA RTX 2080 (8 GB) Vulkan, driver 621.47 | `7f71b80c55b2374d13402fd81984a9fa14f86e72832129e06b607ff6c94de740` | `19459942a53262a52c0b7ac32b4b33389fcd46677008c0f4d77fdb5e18eb7d5a` | 1.066 / 3.412 |
+
+The later Dart changes reject GGUF Plus adapters before native load and
+correct the FaceID refusal. The merge tightens the Vulkan default-options
+comparison to an MAE below 6, and this update raises the local test
+timeout to 60 minutes. Those validation and test changes leave the
+qualified Safetensors recipe's program ID, inputs and selected backend
+the same.
+
+### Linux and Windows x64 reproduction
 
 For classic qualification, use the published `v0.5.0-8` runtime archive for the host and backend. Select
 the same CPU or Vulkan build via

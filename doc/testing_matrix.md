@@ -2032,7 +2032,11 @@ digests, measured parity, driver versions and reproduction commands.
 `image-ip-adapter-plus` uses the same backend options and checks with a
 Plus adapter and its direct native PPM. Set `LLAMADART_SD15_IP_ADAPTER_PLUS`
 alongside the classic adapter path so the test can verify switching across
-engine reloads. Use stable-diffusion-native v0.5.0-9 or later.
+engine reloads. Use stable-diffusion-native v0.5.0-9 or later. The local
+IP-Adapter test allows up to 60 minutes for CPU runs. The
+[Plus qualification results](image_ip_adapter.md#plus-parity-on-linux-and-windows)
+record the tested revision, devices and drivers. Active exit during Plus
+was checked on Mac only.
 
 ### Bounded LoRA adapters
 
