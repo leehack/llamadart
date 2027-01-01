@@ -60,10 +60,10 @@ System One template. The runner passes the original JSON instructions to
 Dinja, retaining object and list types, Unicode and Jinja truthiness.
 Laya reads the existing ASCII-escaped question text. LFM3 d1 passes the
 original JSON instruction value through its control-token escaping and
-rejects null instructions before tokenizing the question. The
+rejects null and `input_audio` instructions before tokenizing the question. The
 llama.cpp request contract allows a null instruction for vLLM d3. A
 pplx-decider question with a null instruction is rejected before scoring.
-Both families reject `{"type": "input_audio"}` instruction objects.
+vLLM d3 and pplx-decider reject `{"type": "input_audio"}` instruction objects too.
 The vLLM d3 and pplx-decider templates can parse control-token spellings from
 state, instructions and option text as real control tokens. Flash v1.3
 neutralizes some spellings, but `<|im_start|>`, `<|fim_prefix|>` and `<think>`
