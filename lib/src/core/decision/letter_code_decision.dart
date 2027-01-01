@@ -96,7 +96,7 @@ final class LetterCodePromptBuilder {
         '$type does not support audio instructions. Supply text or JSON.',
       );
     }
-    _validateJson(instructions, 'instructions');
+    validateDecisionJson(instructions, 'instructions');
     final count = question.optionCount;
     final available = _vocabulary.codes.length;
     if (question is ScoreQuestion) {
@@ -165,32 +165,12 @@ bool _isJinjaTruthy(Object? value) => switch (value) {
 };
 
 Object? _templateText(Object? value, String field) {
-  _validateJson(value, field);
+  validateDecisionJson(value, field);
   // Older dinja versions use different float spelling in the tojson filter.
   return switch (value) {
     null || String() => value,
     _ => pythonJsonDumps(value),
   };
-}
-
-void _validateJson(Object? value, String field) {
-  switch (value) {
-    case String() when value.contains('\u0000'):
-      throw LlamaDecisionException('Decision $field cannot contain U+0000.');
-    case num() when !value.isFinite:
-      throw LlamaDecisionException(
-        'Decision $field must contain only finite numbers.',
-      );
-    case List():
-      for (final item in value) {
-        _validateJson(item, field);
-      }
-    case Map():
-      for (final MapEntry(:key, :value) in value.entries) {
-        _validateJson(key, field);
-        _validateJson(value, field);
-      }
-  }
 }
 
 /// Interprets the single-token option logits in prompt order.

@@ -174,7 +174,7 @@ and scoped platform receipts in the
 - **Embeddings:** [Embeddings](../guides/embeddings) (`LlamaEngine` text
   embeddings with GGUF, and LiteRT-LM CPU multimodal embeddings with `.litertlm`).
 - **Decision models:** [Decision models](../guides/decision-models)
-  (`DecisionEngine` loads Laya with a GGUF backbone and a `.safetensors` head, or an LFM3 d1, vLLM d3 or pplx-decider decision GGUF).
+  (`DecisionEngine` loads Laya with a GGUF backbone and a `.safetensors` head, or an LFM3 d1, vLLM d3, pplx-decider or Nemotron 3.5 Decision GGUF).
 - **Image generation (Preview):** [Image generation](../guides/image-generation)
   (`ImageGenerationEngine` loading compatible GGUF, `.safetensors`, and
   explicit-role `.ckpt`/`.pth`/`.pt` weights — separate from `LlamaEngine`).

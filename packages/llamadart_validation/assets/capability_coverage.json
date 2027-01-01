@@ -946,6 +946,16 @@
     },
     {
       "surfaces": [
+        "matrix:Nemotron 3.5 Decision GGUFs"
+      ],
+      "exemption": {
+        "id": "nemotron-decision",
+        "reason": "The local-only nemotron-decision-smoke compares the tiny and 8B GGUFs on macOS arm64 Metal with pinned upstream responses. Unit tests cover prompt framing, control spellings and older runtime compatibility. No validation pack covers this family.",
+        "issue": "https://github.com/leehack/llamadart/issues/1125"
+      }
+    },
+    {
+      "surfaces": [
         "capability:DecisionCapabilities.backendName",
         "capability:DecisionCapabilities.isSupported",
         "capability:DecisionCapabilities.runtime",

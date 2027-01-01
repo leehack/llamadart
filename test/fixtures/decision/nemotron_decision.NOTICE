@@ -1,0 +1,12 @@
+nemotron_systemone.jinja is the tokenizer.chat_template.systemone metadata
+from ggml-org-dev/tiny-nemotron-decision-for-testing-GGUF at revision
+af6d34d298140320a0ecd7c8b7e1ac816b8cb719, identified as Apache-2.0 in its GGUF.
+
+The upstream response fixture was recorded from that tiny model and
+ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF at revision be8a762f2ec4
+(NVIDIA-Nemotron-3.5-Decision-8B-Q4_K_M.gguf), which identifies its licence
+as OpenMDW-1.1 in the GGUF and in the NVIDIA BF16 source model card.
+https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16
+https://openmdw.ai/license/1-1/
+
+The fixture contains prompts and observed responses. No weights are included.

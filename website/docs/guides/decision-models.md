@@ -1,13 +1,14 @@
 ---
 title: Decision models for typed answers
 sidebar_label: Decision models
-description: Answer typed choice, score, and yes/no questions about a state with Laya, LFM3 d1, vLLM d3 and pplx-decider models on llama.cpp.
+description: Answer typed choice, score, and yes/no questions about a state with Laya, LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 Decision on llama.cpp.
 ---
 
 `DecisionEngine` answers typed questions about a state with one pass per question
 and no text generation. Load a ModernBERT encoder GGUF with a Laya safetensors
 head, or load an [LFM3 d1 decision GGUF](#load-an-lfm3-d1-gguf) or a
-[vLLM d3 or pplx-decider GGUF](#load-vllm-d3-and-pplx-decider-ggufs) on native
+[vLLM d3 or pplx-decider GGUF](#load-vllm-d3-and-pplx-decider-ggufs), or a
+[Nemotron 3.5 Decision GGUF](#load-a-nemotron-35-decision-gguf) on native
 llama.cpp. These models share the question and answer types.
 
 Use it for classification-style decisions where a chat model would be slow or
@@ -36,7 +37,7 @@ The API keeps the names of TypeSafe's
 | instructions | The question text | `DecisionQuestion.instructions` |
 | criteria | A question's options: labels with descriptions, ordered levels, or descriptions of yes and no | `ChoiceQuestion.criteria`, `ScoreQuestion.levels`, `NoulQuestion.whenTrue`/`whenFalse` |
 | choice | Pick one option | `ChoiceQuestion`, `ChoiceAnswer.choice` |
-| score | Rate on ordered levels; Laya, vLLM d3 and pplx-decider report the expected level. LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
+| score | Rate on ordered levels; Laya, vLLM d3, pplx-decider and Nemotron report the expected level. LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
 | legend | A score question's level descriptions, keyed `'0'`, `'1'`, ... | `ScoreAnswer.legend` |
 | noul | Yes/no; the answer is the probability that the statement is true | `NoulQuestion`, `NoulAnswer.noul` |
 | confidence | Model-family confidence, from 0 to 1 | `DecisionAnswer.confidence` |
@@ -47,7 +48,7 @@ The API keeps the names of TypeSafe's
 
 | Runtime | `DecisionEngine` |
 | --- | --- |
-| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions were validated only on macOS arm64 CPU and Metal. Other native platforms are untested. |
+| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions were validated only on macOS arm64 CPU and Metal. Nemotron 3.5 Decision was validated on macOS arm64 Metal. Other native platforms are untested. |
 | WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. Single-GGUF decisions require the native runtime. See [Web](#web) |
 | Native LiteRT-LM / `.litertlm` | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 | LiteRT-LM Web | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
@@ -216,6 +217,49 @@ uses stock llama.cpp at `7b923e60`. On arm64 CPU, the same upstream commit
 needs llamadart-native's FP16 accumulation patches to match, and stock CPU
 scores can differ by about 0.05 on the tested cases.
 
+## Load a Nemotron 3.5 Decision GGUF
+
+Nemotron 3.5 Decision uses `nvidia-nemotron-decision` and requires native
+llama.cpp with llamadart-native v1.2.0-8 or later. Older runtimes report
+`LlamaUnsupportedException`. The [NVIDIA model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16)
+and the GGUF metadata identify the weights as [OpenMDW-1.1](https://openmdw.ai/license/1-1/).
+Obtain the [GGUF](https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF)
+separately and pass its local path.
+
+```dart
+final decisions = await DecisionEngine.load(
+  DecisionModel.gguf(ModelSource.path(nemotronGgufPath)),
+  params: const DecisionModelParams(device: ComputeDevice.gpu),
+);
+try {
+  final result = await decisions.systemOne(
+    state: {'ticket': 'My order arrived damaged.'},
+    questions: {
+      'route': ChoiceQuestion(
+        'Which team should handle the ticket?',
+        criteria: {'support': 'Damaged orders', 'billing': 'Payment issues'},
+      ),
+    },
+  );
+  print(result.choices['route']?.choice);
+} finally {
+  await decisions.dispose();
+}
+```
+
+The default prompt budget is 2,048 tokens per question. Set
+`DecisionModelParams.maxInputTokens` when loading to change the budget.
+The GGUF's trained context length caps it.
+
+Each request takes up to 512 questions. Choice and score accept between two
+and the GGUF's label count in options or levels. State and instructions can
+contain JSON, including null. Pass null instructions through
+`DecisionQuestion.fromJson`. Yes/no answers use the supplied descriptions
+or the model family's default sentences. Score answers report the
+probability-weighted level and preserve the original level descriptions.
+The Metal tests compare the tiny fixture and the 8B Q4_K_M model with the
+same llama.cpp revision.
+
 ## Load a decision model
 
 The reference assets are the community GGUF conversion
@@ -350,8 +394,8 @@ doubles; Laya rounds its JSON to 4 decimals.
 
 The state is sent as text when it is a `String`, and as JSON text otherwise.
 Instructions can be text or a JSON-like value. Laya and LFM3 d1 read non-string
-instructions as `json.dumps(value, ensure_ascii=True)` text. The vLLM d3 and
-pplx-decider templates receive the original value. States, criteria, levels and
+instructions as `json.dumps(value, ensure_ascii=True)` text. The vLLM d3,
+pplx-decider and Nemotron templates receive the original value. States, criteria, levels and
 descriptions must be JSON-like: `null`, `bool`, `num`, `String`, or a `List`
 or `Map` with `String` keys of such values. A request needs at least one
 question, question ids must be non-empty, and score levels must be non-empty.
@@ -427,7 +471,7 @@ A list of choice labels becomes labels without descriptions, as in Laya.
 and noul `criteria` must be `null` or a map with optional `true` and `false`
 descriptions.
 
-For vLLM d3 and pplx-decider, passing a question's `toJson()` output back to
+For vLLM d3, pplx-decider and Nemotron, passing a question's `toJson()` output back to
 `DecisionQuestion.fromJson()` can change its prompt and score. `toJson()`
 writes JSON instructions as text, including the string `"null"` for an
 explicit `null`.

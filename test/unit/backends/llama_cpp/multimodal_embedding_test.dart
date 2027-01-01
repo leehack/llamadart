@@ -181,6 +181,9 @@ void main() {
       if (missing == 'llama_batch_ext_set_output_logits') {
         expect(withoutSymbol, isNotNull);
         expect(withoutSymbol!.setLogitsRow, isNull);
+      } else if (missing.startsWith('llama_dart_model_decision_label')) {
+        expect(withoutSymbol, isNotNull);
+        expect(withoutSymbol!.decisionLabels, isNull);
       } else {
         expect(withoutSymbol, isNull, reason: missing);
       }
@@ -196,7 +199,12 @@ void main() {
     final lookup = MirrorSystem.getSymbol('_mixedSymbol', library);
     final seen = <String>[];
     const exports = {
-      'llamadart.dll': {'llama_dart_batch_ext_init', 'llama_dart_process'},
+      'llamadart.dll': {
+        'llama_dart_batch_ext_init',
+        'llama_dart_process',
+        'llama_dart_model_decision_label_count',
+        'llama_dart_model_decision_label',
+      },
       'llama.dll': {
         'llama_batch_ext_add_token',
         'llama_batch_ext_add_embd',
@@ -251,6 +259,7 @@ void main() {
         unorderedEquals(exports.values.expand((names) => names)),
       );
       expect(api!.setLogitsRow, isNotNull);
+      expect(api.decisionLabels, isNotNull);
       expect(
         resolved,
         contains(
@@ -258,7 +267,10 @@ void main() {
         ),
       );
       for (final missing in resolved.map((entry) => entry.split(':')[1])) {
-        if (missing == 'llama_batch_ext_set_output_logits') continue;
+        if (missing == 'llama_batch_ext_set_output_logits' ||
+            missing.startsWith('llama_dart_model_decision_label')) {
+          continue;
+        }
         expect(
           LlamaCppMixedBatchApi.tryResolve(
             symbol: (name) {
@@ -610,7 +622,7 @@ void main() {
       addTearDown(process.close);
       symbols['llama_dart_process'] = process.nativeFunction;
       final api = LlamaCppMixedBatchApi.tryResolve(
-        symbol: (name) => symbols[name]!,
+        symbol: (name) => symbols[name] ?? (throw ArgumentError(name)),
       )!;
       api.setOutput(Pointer.fromAddress(100), true);
       expect(api.setOutputRow(Pointer.fromAddress(100), 9, true), true);

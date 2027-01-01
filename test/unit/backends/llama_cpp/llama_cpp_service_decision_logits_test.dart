@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
@@ -47,6 +48,7 @@ void main() {
     bool hasApi = true,
     bool hasOutput = true,
     bool hasBarrier = true,
+    LlamaCppDecisionLabelApi? decisionLabels,
   }) {
     final exit = RecordingExitTeardown(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
@@ -93,6 +95,7 @@ void main() {
                   : nullptr,
               isCausal: (_) => causal,
               decisionCapacity: (_) => 3,
+              decisionLabels: decisionLabels,
             )
           : null,
     );
@@ -241,6 +244,121 @@ void main() {
     expect(info.isSupported, isTrue);
     expect(info.hasMemory, isTrue);
     expect(info.isCausal, isTrue);
+  });
+
+  for (final (badLabel, badSpelling) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    test(
+      'copies Nemotron metadata (invalid label: $badLabel, invalid spelling: $badSpelling)',
+      () {
+        final directory = Directory.systemTemp.createTempSync();
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final fixture = writeSyntheticLlamaGguf(
+          '${directory.path}/model.gguf',
+          byteFallback: false,
+          contextLength: 96,
+          uint32Metadata: {'tokenizer.ggml.mask_token_id': 2},
+          stringMetadata: {'llama.decision.type': 'nvidia-nemotron-decision'},
+        );
+        if (badSpelling) {
+          final bytes = fixture.readAsBytesSync();
+          final at = bytes.indexOf(0x3c);
+          expect(bytes.sublist(at, at + 5), '<unk>'.codeUnits);
+          bytes.setAll(at, utf8.encode('ab😀').take(5));
+          fixture.writeAsBytesSync(bytes);
+        }
+        final labelReads = <(int, int)>[];
+        final service = LlamaCppService(
+          objectCalls: objectCalls(
+            decisionLabels: (
+              count: (model) {
+                expect(model, isNot(nullptr));
+                return 2;
+              },
+              read: (model, index, buffer, capacity) {
+                expect(model, isNot(nullptr));
+                labelReads.add((index, capacity));
+                if (capacity == 0) {
+                  expect(buffer, nullptr);
+                } else {
+                  expect(capacity, 2);
+                  buffer.cast<Uint8>().asTypedList(capacity).setAll(0, [
+                    if (badLabel && index == 1) 0xff else 65 + index,
+                    0,
+                  ]);
+                }
+                return 1;
+              },
+            ),
+          ),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+        const params = ModelParams(
+          device: ComputeDevice.cpu,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+          contextSize: 64,
+        );
+        final model = service.loadModel(fixture.path, params);
+        expect(
+          service.getMetadata(model)['llama.decision.type'],
+          'nvidia-nemotron-decision',
+        );
+        final handle = service.createContext(model, params);
+        if (badLabel || badSpelling) {
+          expect(
+            () => service.decisionLogitsInfo(handle),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('UTF-8'),
+                  contains(badLabel ? 'label at index 1' : 'token id 0'),
+                ),
+              ),
+            ),
+          );
+        } else {
+          final info = service.decisionLogitsInfo(handle);
+          expect(info.supportsDecisionLabels, isTrue);
+          expect(info.decisionLabels, ['A', 'B']);
+          expect(info.vocabSize, 6);
+          expect(info.maskTokenId, 2);
+          expect(info.maxTrainContextTokens, 96);
+          expect(info.controlOrUnknownTokenTexts, {
+            0: '<unk>',
+            1: '<s>',
+            2: '</s>',
+          });
+        }
+        expect(labelReads, [(0, 0), (0, 2), (1, 0), (1, 2)]);
+      },
+    );
+  }
+
+  test('both decision-label exports are optional for the mixed ABI', () {
+    const exports = [
+      'llama_dart_model_decision_label_count',
+      'llama_dart_model_decision_label',
+    ];
+    for (final missing in [null, ...exports, 'both']) {
+      final api = LlamaCppMixedBatchApi.tryResolve(
+        symbol: (name) {
+          if (name == missing ||
+              (missing == 'both' && exports.contains(name))) {
+            throw ArgumentError('missing');
+          }
+          return Pointer<NativeType>.fromAddress(1);
+        },
+      );
+      expect(api, isNotNull);
+      expect(api!.setLogitsRow, isNotNull);
+      expect(api.decisionLabels, missing == null ? isNotNull : isNull);
+    }
   });
 
   test('service rejects a context handle that has not been loaded', () {

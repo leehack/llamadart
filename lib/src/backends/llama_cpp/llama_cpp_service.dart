@@ -15,6 +15,7 @@ import '../linux_vulkan_probe_io.dart';
 import '../windows_runtime_libraries.dart';
 import '../../core/engine/stop_sequence_buffer.dart';
 import '../../core/decision/decision_decoder.dart';
+import '../../core/decision/decision_family.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
@@ -11313,6 +11314,11 @@ class LlamaCppService {
     malloc.free(keyBuf);
     malloc.free(valBuf);
     _addSpecialTokenText(model, metadata);
+    // DecisionEngine reads metadata before asking for decision logits info.
+    final architecture = metadata['general.architecture'];
+    model._isNemotronDecision =
+        metadata['$architecture.decision.type'] ==
+        DecisionFamily.nemotronDecision;
     return metadata;
   }
 
@@ -13134,7 +13140,13 @@ class LlamaCppService {
         unsupportedReason: reason,
       );
     }
-    final info = _calls.decisionModelInfo(model.pointer);
+    final info = _calls.decisionModelInfo(
+      model.pointer,
+      readControlTokenTexts: !model._isNemotronDecision,
+    );
+    final nemotron = model._isNemotronDecision
+        ? _calls.nemotronDecisionModelInfo(model.pointer)
+        : null;
     final (:hasMemory, :isCausal) = _calls.decisionContextProperties(
       context.pointer,
     );
@@ -13147,6 +13159,13 @@ class LlamaCppService {
       hiddenSize: info.hiddenSize,
       deviceName: backend,
       controlTokenTexts: info.controlTokenTexts,
+      supportsDecisionLabels: nemotron != null,
+      decisionLabels: nemotron?.labels ?? const [],
+      maskTokenId: nemotron?.maskTokenId,
+      vocabSize: nemotron?.vocabSize ?? 0,
+      maxTrainContextTokens: nemotron?.maxTrainContextTokens ?? 0,
+      controlOrUnknownTokenTexts:
+          nemotron?.controlOrUnknownTokenTexts ?? const {},
       hasMemory: hasMemory,
       isCausal: isCausal,
     );
@@ -14791,6 +14810,7 @@ class _LlamaModelWrapper {
   final List<int> suppressedTokens;
   bool _diffusionProbeAttempted;
   bool? _isDiffusion;
+  bool _isNemotronDecision = false;
   bool _decisionProbeAttempted = false;
   DecisionOnlyModelRequirements? _decisionRequirements;
 

@@ -26,6 +26,7 @@ import 'decision_sequence.dart';
 import 'letter_code_decision.dart';
 import 'lfm3_d1_answer.dart';
 import 'lfm3_d1_prompt.dart';
+import 'nemotron_decision.dart';
 
 part 'decision_task.dart';
 
@@ -324,6 +325,13 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
           hasMemory: logitsInfo.hasMemory,
           isCausal: logitsInfo.isCausal,
         );
+        if (family.type == DecisionFamily.nemotronDecision &&
+            !logitsInfo.supportsDecisionLabels) {
+          throw LlamaUnsupportedException(
+            'Nemotron decision GGUFs require guarded decision-label exports '
+            '(llamadart-native v1.2.0-8 or later).',
+          );
+        }
         if (!engine.supportsLiteralTokenization) {
           throw LlamaUnsupportedException(
             'Single-GGUF decisions need literal tokenization for label forms.',
@@ -896,6 +904,11 @@ final class _HeadDecisionRunner implements _DecisionRunner {
   }
 }
 
+typedef _PreparedDecisionPrompt = ({
+  List<int> labels,
+  Future<List<int>> Function() tokenize,
+});
+
 final class _GgufDecisionRunner implements _DecisionRunner {
   _GgufDecisionRunner._(
     this._engine,
@@ -903,10 +916,11 @@ final class _GgufDecisionRunner implements _DecisionRunner {
     BackendDecisionLogitsInfo backend,
     this._d1,
     this._letterCode,
+    this._nemotron,
   ) : info = DecisionModelInfo(
         hiddenSize: backend.hiddenSize,
-        maxTokens: backend.maxPromptTokens,
-        headMaxTokens: backend.maxPromptTokens,
+        maxTokens: _nemotron?.maxInputTokens ?? backend.maxPromptTokens,
+        headMaxTokens: _nemotron?.maxInputTokens ?? backend.maxPromptTokens,
         deviceName: backend.deviceName,
         family: _family.type,
       );
@@ -924,6 +938,29 @@ final class _GgufDecisionRunner implements _DecisionRunner {
         backend,
         Lfm3D1PromptBuilder(family.template, backend.controlTokenTexts),
         null,
+        null,
+      );
+    }
+    if (family.type == DecisionFamily.nemotronDecision) {
+      final builder = await NemotronDecisionPromptBuilder.load(
+        family,
+        backend,
+        (label, {required parseSpecial}) {
+          checkpoint();
+          return engine.tokenize(
+            label,
+            addSpecial: false,
+            parseSpecial: parseSpecial,
+          );
+        },
+      );
+      return _GgufDecisionRunner._(
+        engine,
+        family,
+        backend,
+        null,
+        null,
+        builder,
       );
     }
     final vocabulary = await LetterCodeVocabulary.load((label) {
@@ -937,6 +974,7 @@ final class _GgufDecisionRunner implements _DecisionRunner {
       backend,
       null,
       LetterCodePromptBuilder(family, vocabulary),
+      null,
     );
   }
 
@@ -944,6 +982,7 @@ final class _GgufDecisionRunner implements _DecisionRunner {
   final DecisionFamily _family;
   final Lfm3D1PromptBuilder? _d1;
   final LetterCodePromptBuilder? _letterCode;
+  final NemotronDecisionPromptBuilder? _nemotron;
 
   @override
   final DecisionModelInfo info;
@@ -958,14 +997,40 @@ final class _GgufDecisionRunner implements _DecisionRunner {
   }) async {
     final d1 = _d1;
     final letterCode = _letterCode;
-    final prepared = <Map<String, LetterCodePrompt>>[];
-    if (letterCode != null) {
+    final nemotron = _nemotron;
+    final prepared = <Map<String, _PreparedDecisionPrompt>>[];
+    if (d1 == null) {
       for (final request in requests) {
-        final prompts = <String, LetterCodePrompt>{};
+        if (nemotron != null && request.questions.length > 512) {
+          throw LlamaDecisionException(
+            'Nemotron accepts at most 512 questions per request.',
+          );
+        }
+        final prompts = <String, _PreparedDecisionPrompt>{};
         for (final MapEntry(key: id, value: question)
             in request.questions.entries) {
           checkpoint?.call();
-          prompts[id] = letterCode.build(id, request.state, question);
+          if (nemotron != null) {
+            final prompt = nemotron.build(id, request.state, question);
+            prompts[id] = (
+              labels: prompt.labelTokens,
+              tokenize: () =>
+                  nemotron.tokenize(prompt, (text, {required parseSpecial}) {
+                    checkpoint?.call();
+                    return _engine.tokenize(
+                      text,
+                      addSpecial: false,
+                      parseSpecial: parseSpecial,
+                    );
+                  }),
+            );
+          } else {
+            final prompt = letterCode!.build(id, request.state, question);
+            prompts[id] = (
+              labels: prompt.labelTokens,
+              tokenize: () => _engine.tokenize(prompt.text, addSpecial: false),
+            );
+          }
         }
         prepared.add(prompts);
       }
@@ -977,7 +1042,7 @@ final class _GgufDecisionRunner implements _DecisionRunner {
       for (final MapEntry(key: id, value: question)
           in request.questions.entries) {
         checkpoint?.call();
-        final String text;
+        final List<int> tokens;
         final List<int> labels;
         final List<List<int>>? groups;
         if (d1 != null) {
@@ -989,16 +1054,15 @@ final class _GgufDecisionRunner implements _DecisionRunner {
             (label) =>
                 _engine.tokenize(label, addSpecial: false, parseSpecial: false),
           );
-          text = prompt.text;
+          tokens = await _engine.tokenize(prompt.text, addSpecial: false);
           groups = prompt.labelGroups;
           labels = [for (final group in groups) ...group];
         } else {
           final prompt = prepared[index][id]!;
-          text = prompt.text;
+          tokens = await prompt.tokenize();
           groups = null;
-          labels = prompt.labelTokens;
+          labels = prompt.labels;
         }
-        final tokens = await _engine.tokenize(text, addSpecial: false);
         if (tokens.length > info.maxTokens) {
           final name = d1 == null ? _family.type : 'LFM3 d1';
           throw LlamaContextException(

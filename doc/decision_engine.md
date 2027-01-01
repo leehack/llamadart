@@ -1,6 +1,6 @@
 # Decision Engine Design
 
-`DecisionEngine` runs LFM3 d1, vLLM d3 and pplx-decider text decision GGUFs
+`DecisionEngine` runs LFM3 d1, vLLM d3, pplx-decider and Nemotron 3.5 text decision GGUFs
 and Laya-style decision models: a bidirectional encoder
 (ModernBERT GGUF, run by llama.cpp) plus a small decision head (safetensors),
 answering typed questions about a state in one non-autoregressive pass. The
@@ -78,6 +78,18 @@ Metal with backend-matched llama-server outputs. The unit suites cover
 template rendering, calibration, invalid requests, load-time context
 checks, cancellation between questions and the partial runtime whose mixed
 batch API resolves without the memory-clear guard.
+
+For `nvidia-nemotron-decision`, the backend copies out the GGUF label
+spellings with guarded exports introduced in llamadart-native v1.2.0-8.
+Dart caches the distinct single-token labels. It serializes state and
+question data to JSON, renders the System One template with input
+provenance, and re-tokenizes control and unknown spellings found in user
+input. The prompt ends in one mask token and can include a model-specified
+state-end token. The same guarded extended batch evaluates each question
+in a non-causal context, with KV memory cleared before the pass. Choice and
+score use the TypeSafe confidence formulas, and score returns the expected
+level. The `nemotron-decision-smoke` scenario checks token usage and answers
+against the pinned upstream Metal server.
 
 ## Model assets
 

@@ -14,8 +14,11 @@ final class DecisionFamily {
   /// Metadata decision type for Perplexity decider.
   static const pplxDecider = 'pplx-decider';
 
+  /// Metadata decision type for NVIDIA Nemotron 3.5 Decision.
+  static const nemotronDecision = 'nvidia-nemotron-decision';
+
   /// Supported text decision types.
-  static const supportedTypes = [lfm3D1, vllmD3, pplxDecider];
+  static const supportedTypes = [lfm3D1, vllmD3, pplxDecider, nemotronDecision];
 
   /// Reads the family and validates the metadata needed by the runner.
   factory DecisionFamily.fromMetadata(Map<String, String> metadata) {
@@ -55,12 +58,24 @@ final class DecisionFamily {
       }
       temperatures[key.substring(temperaturePrefix.length)] = temperature;
     }
+    final stateEnd = type == nemotronDecision
+        ? metadata['${prefix}state_end_token_id']
+        : null;
+    final stateEndTokenId = stateEnd == null
+        ? null
+        : int.tryParse(stateEnd, radix: 10);
+    if (stateEnd != null && stateEndTokenId == null) {
+      throw LlamaModelException(
+        'The $type GGUF has an invalid state-end token id.',
+      );
+    }
     return DecisionFamily._(
       type,
       metadata['general.name'] ?? type,
       template,
       Map.unmodifiable(temperatures),
       metadata.keys.any((key) => key.startsWith('${prefix}score_bias.')),
+      stateEndTokenId,
     );
   }
 
@@ -70,6 +85,7 @@ final class DecisionFamily {
     this.template,
     this.temperatures,
     this.hasScoreBias,
+    this.stateEndTokenId,
   );
 
   /// GGUF decision type.
@@ -87,6 +103,9 @@ final class DecisionFamily {
   /// Whether score questions need an unsupported bias table.
   final bool hasScoreBias;
 
+  /// Optional model token inserted between the state and question.
+  final int? stateEndTokenId;
+
   /// Rejects a context whose native attention or memory cannot run this family.
   void checkContext({required bool hasMemory, required bool isCausal}) {
     if (type == lfm3D1 && (hasMemory || isCausal)) {
@@ -94,10 +113,10 @@ final class DecisionFamily {
         'Single-GGUF decision logits require a memoryless, non-causal context.',
       );
     }
-    if (type == vllmD3 && isCausal) {
+    if ((type == vllmD3 || type == nemotronDecision) && isCausal) {
       throw LlamaUnsupportedException(
-        'vllm-d3 decision models require a non-causal context. '
-        'Use a vllm-d3 GGUF converted with non-causal attention.',
+        '$type decision models require a non-causal context. '
+        'Use a $type GGUF converted with non-causal attention.',
       );
     }
   }

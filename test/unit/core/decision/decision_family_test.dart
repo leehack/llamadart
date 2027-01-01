@@ -26,6 +26,15 @@ void main() {
     },
   );
 
+  test('reads the optional Nemotron state-end token id', () {
+    final family = DecisionFamily.fromMetadata({
+      ...meta,
+      'lfm3.decision.type': 'nvidia-nemotron-decision',
+      'lfm3.decision.state_end_token_id': '21',
+    });
+    expect(family.stateEndTokenId, 21);
+  });
+
   test('suggests the encoder-and-head route for a GGUF without a type', () {
     expect(
       () =>
@@ -69,7 +78,6 @@ void main() {
     'lfm2-d1',
     'vllm-decision2',
     'granite-switch',
-    'nvidia-nemotron-decision',
     'clef',
     'cloudflare-clef-omni',
   ]) {
