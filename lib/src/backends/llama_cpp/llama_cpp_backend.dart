@@ -66,6 +66,7 @@ class NativeLlamaBackend
         BackendTextToSpeechModelSupport,
         BackendDecision,
         BackendDecisionLogits,
+        BackendDecisionPoolSpans,
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
@@ -698,12 +699,28 @@ class NativeLlamaBackend
   }
 
   @override
-  Future<int> contextCreate(int modelHandle, ModelParams params) async {
+  Future<int> contextCreate(int modelHandle, ModelParams params) =>
+      _createContext(modelHandle, params);
+
+  @override
+  Future<int> createGgufDecisionContext(int modelHandle, ModelParams params) =>
+      _createContext(modelHandle, params, ggufDecision: true);
+
+  Future<int> _createContext(
+    int modelHandle,
+    ModelParams params, {
+    bool ggufDecision = false,
+  }) async {
     await _ensureIsolate();
     final rp = _openResponsePort();
     _dispatchRequest(
       rp,
-      ContextCreateRequest(modelHandle, params, rp.sendPort),
+      ContextCreateRequest(
+        modelHandle,
+        params,
+        rp.sendPort,
+        ggufDecision: ggufDecision,
+      ),
     );
     final res = await _receiveResponse(rp);
     if (res is ErrorResponse) throw _workerError(res);
@@ -2370,6 +2387,30 @@ class NativeLlamaBackend
     final response = await _receiveResponse(port);
     if (response is DecisionLogitsResponse) return response.logits;
     throw _unexpectedDecisionResponse(response, 'logits evaluation');
+  }
+
+  @override
+  Future<Float32List> decisionPoolSpanScores(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List tokenSpans,
+    Int32List spanTypes,
+  ) async {
+    await _ensureIsolate();
+    final port = _openResponsePort();
+    _dispatchRequest(
+      port,
+      DecisionPoolSpanScoresRequest(
+        contextHandle,
+        promptTokens,
+        tokenSpans,
+        spanTypes,
+        port.sendPort,
+      ),
+    );
+    final response = await _receiveResponse(port);
+    if (response is DecisionPoolSpanScoresResponse) return response.scores;
+    throw _unexpectedDecisionResponse(response, 'pool-span evaluation');
   }
 
   @override

@@ -90,6 +90,7 @@ class NativeAutoBackend
         BackendTextToSpeechModelSupport,
         BackendDecision,
         BackendDecisionLogits,
+        BackendDecisionPoolSpans,
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
@@ -385,6 +386,39 @@ class NativeAutoBackend
   @override
   Future<int> contextCreate(int modelHandle, ModelParams params) {
     return _requireDelegate().contextCreate(modelHandle, params);
+  }
+
+  @override
+  Future<int> createGgufDecisionContext(int modelHandle, ModelParams params) {
+    final delegate = _requireDelegate();
+    if (delegate is BackendDecisionPoolSpans) {
+      return (delegate as BackendDecisionPoolSpans).createGgufDecisionContext(
+        modelHandle,
+        params,
+      );
+    }
+    return delegate.contextCreate(modelHandle, params);
+  }
+
+  @override
+  Future<Float32List> decisionPoolSpanScores(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List tokenSpans,
+    Int32List spanTypes,
+  ) {
+    final delegate = _delegate;
+    if (delegate is! BackendDecisionPoolSpans) {
+      throw LlamaUnsupportedException(
+        'The loaded runtime does not support decision pool-span scoring.',
+      );
+    }
+    return (delegate as BackendDecisionPoolSpans).decisionPoolSpanScores(
+      contextHandle,
+      promptTokens,
+      tokenSpans,
+      spanTypes,
+    );
   }
 
   @override

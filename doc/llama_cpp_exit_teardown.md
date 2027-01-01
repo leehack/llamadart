@@ -207,7 +207,9 @@ other native calls:
 
 - An unguarded call on a tracked object (metadata reads, including Nemotron
   decision vocabulary attributes, spellings, mask token and trained context
-  length at load, sampler
+  length at load, Clef architecture and decision type before context creation,
+  and Clef context capacity and memory, vocabulary attributes and spellings
+  during load, sampler
   construction without a native wrapper, `llama_set_abort_callback`, and on a
   runtime older than `v0.6.0-1` also tokenize, detokenize, sampler accept,
   memory clear and media decode) that is in flight when teardown runs is not protected,
@@ -215,6 +217,15 @@ other native calls:
 - A guarded call that outlasts the wait (an image or audio
   evaluation, a long batch) makes teardown free nothing, and ggml-metal
   aborts as before.
+
+### Clef option scores
+
+Clef contexts enable embeddings in the tracked context constructor. No
+live embeddings-mode setter is used on these contexts. The pool-span
+setters work on caller-owned batches. The native wrapper protects batch
+creation, decode, the span-limit query and scalar copy-out. A failed decode
+prevents score reads. A caught score-read exception marks the context
+free-only.
 
 ### Logit reads
 

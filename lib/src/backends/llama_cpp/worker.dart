@@ -462,10 +462,12 @@ void runLlamaWorkerForTesting(
             );
 
           case ContextCreateRequest():
-            final handle = service.createContext(
-              message.modelHandle,
-              message.params,
-            );
+            final handle = message.ggufDecision
+                ? service.createGgufDecisionContext(
+                    message.modelHandle,
+                    message.params,
+                  )
+                : service.createContext(message.modelHandle, message.params);
             message.sendPort.send(HandleResponse(handle));
 
           case ContextFreeRequest():
@@ -879,6 +881,16 @@ void runLlamaWorkerForTesting(
               message.labelTokens,
             );
             message.sendPort.send(DecisionLogitsResponse(logits));
+
+          case DecisionPoolSpanScoresRequest():
+            await waitForActiveGenerate();
+            final scores = service.decisionPoolSpanScores(
+              message.contextHandle,
+              message.promptTokens,
+              message.tokenSpans,
+              message.spanTypes,
+            );
+            message.sendPort.send(DecisionPoolSpanScoresResponse(scores));
 
           case DecisionCapabilitiesRequest():
             final capabilities = service.decisionCapabilities(

@@ -91,6 +91,7 @@ extension NativeContentEmbeddings on LlamaCppService {
       }
     }
     final context = _contexts[contextHandle]!;
+    _requireEmbeddingContext(context);
     final modelHandle = _contextToModel[contextHandle]!;
     final model = _models[modelHandle]!;
     final modelInfo = _calls.embeddingModelInfo(model.pointer);
@@ -123,12 +124,14 @@ extension NativeContentEmbeddings on LlamaCppService {
           );
           _checkEmbeddingPassTokenLimit(
             tokens.length,
-            _embeddingPassTokenLimit(
-              modelHandle,
-              context.pointer,
-              modelInfo.encoder,
-              contextInfo.pooling,
-            ),
+            context.clef
+                ? context.clefCapacity
+                : _embeddingPassTokenLimit(
+                    modelHandle,
+                    context.pointer,
+                    modelInfo.encoder,
+                    contextInfo.pooling,
+                  ),
           );
           prepared.add(_PreparedEmbedding(text: text));
         } else {
@@ -403,8 +406,10 @@ extension NativeContentEmbeddings on LlamaCppService {
       checkCancelled();
       _calls.synchronize(context.pointer);
       _clearContextMemory(context, strict: false);
-      _calls.setEmbeddingOutput(context.pointer, true);
-      embeddingsEnabled = true;
+      if (!context.clef) {
+        _calls.setEmbeddingOutput(context.pointer, true);
+        embeddingsEnabled = true;
+      }
       _calls.processEmbeddingBatch(context.pointer, batch);
       checkCancelled();
       final output = _calls.embeddingSequenceOutput(context.pointer);

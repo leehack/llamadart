@@ -1587,6 +1587,8 @@ class BackendDecisionLogitsInfo {
     this.hasMemory = false,
     this.isCausal = false,
     this.supportsDecisionLabels = false,
+    this.maxSpans = 0,
+    this.supportsPoolSpans = false,
     this.decisionLabels = const [],
     this.maskTokenId,
     this.vocabSize = 0,
@@ -1618,6 +1620,12 @@ class BackendDecisionLogitsInfo {
   /// Whether the context uses causal attention.
   final bool isCausal;
 
+  /// Whether the runtime exports guarded pool-span scoring.
+  final bool supportsPoolSpans;
+
+  /// Maximum joint question and option spans per microbatch.
+  final int maxSpans;
+
   /// Whether the loaded family can use guarded decision-label reads.
   final bool supportsDecisionLabels;
 
@@ -1634,6 +1642,7 @@ class BackendDecisionLogitsInfo {
   final int maxTrainContextTokens;
 
   /// Vocabulary spellings whose ids have CONTROL or UNKNOWN attributes.
+  /// For Clef this also includes USER_DEFINED tokens.
   final Map<int, String> controlOrUnknownTokenTexts;
 }
 
@@ -1648,6 +1657,20 @@ abstract class BackendDecisionLogits {
     int contextHandle,
     Int32List promptTokens,
     Int32List labelTokens,
+  );
+}
+
+/// Internal native backend support for joint single-GGUF decisions.
+abstract interface class BackendDecisionPoolSpans {
+  /// Creates a context for the loaded single-GGUF decision model.
+  Future<int> createGgufDecisionContext(int modelHandle, ModelParams params);
+
+  /// Scores the option spans of one sequence in a single microbatch.
+  Future<Float32List> decisionPoolSpanScores(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List tokenSpans,
+    Int32List spanTypes,
   );
 }
 

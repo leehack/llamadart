@@ -2907,6 +2907,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'clef-decision-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare Clef-Flash GGUF answers with pinned Metal llama-server references.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/joint_span_decision_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_CLEF_MODEL_PATH': context.modelPath!},
+          description: 'Clef-Flash GGUF Metal parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'letter-code-decision-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5856,17 +5880,18 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path and --head-path are required for decision-model-smoke.\n',
     );
   }
-  if (scenario.name == 'nemotron-decision-smoke') {
+  if (scenario.name == 'nemotron-decision-smoke' ||
+      scenario.name == 'clef-decision-smoke') {
     if (parsed.modelPath == null) {
-      return const LocalE2eResult(
+      return LocalE2eResult(
         64,
-        stderr: '--model-path is required for nemotron-decision-smoke.\n',
+        stderr: '--model-path is required for ${scenario.name}.\n',
       );
     }
     if (parsed.backendProvided && parsed.backend != 'metal') {
-      return const LocalE2eResult(
+      return LocalE2eResult(
         64,
-        stderr: 'nemotron-decision-smoke requires --backend metal.\n',
+        stderr: '${scenario.name} requires --backend metal.\n',
       );
     }
   }

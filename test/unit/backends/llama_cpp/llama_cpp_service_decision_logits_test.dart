@@ -49,10 +49,14 @@ void main() {
     bool hasOutput = true,
     bool hasBarrier = true,
     LlamaCppDecisionLabelApi? decisionLabels,
+    LlamaCppDecisionPoolSpanApi? poolSpans,
+    RecordingExitTeardown? recording,
   }) {
-    final exit = RecordingExitTeardown(
-      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
-    );
+    final exit =
+        recording ??
+        RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
     return LlamaCppObjectCalls.tracked(
       exit.api,
       barrier: hasBarrier ? barrier.api : null,
@@ -96,6 +100,13 @@ void main() {
               isCausal: (_) => causal,
               decisionCapacity: (_) => 3,
               decisionLabels: decisionLabels,
+              poolSpans: poolSpans,
+              setOutput: (_, _) =>
+                  fail('Unexpected live embedding mode switch'),
+              setOutputRow: (owner, row, enabled) {
+                calls.add(('embedding row', owner, row, enabled));
+                return true;
+              },
             )
           : null,
     );
@@ -360,6 +371,306 @@ void main() {
       expect(api.decisionLabels, missing == null ? isNotNull : isNull);
     }
   });
+
+  const spanSymbols = [
+    'llama_dart_batch_ext_set_pool_span',
+    'llama_dart_batch_ext_set_pool_span_type',
+    'llama_dart_context_n_spans_max',
+    'llama_dart_get_pool_span_score',
+  ];
+
+  test('pool-span exports are optional as a group', () {
+    for (final missing in [null, ...spanSymbols]) {
+      final api = LlamaCppMixedBatchApi.tryResolve(
+        symbol: (name) {
+          if (name == missing) throw ArgumentError('missing');
+          return Pointer<NativeType>.fromAddress(1);
+        },
+      );
+      expect(api, isNotNull);
+      expect(api!.poolSpans, missing == null ? isNotNull : isNull);
+      expect(api.setLogitsRow, isNotNull);
+    }
+  });
+
+  LlamaCppDecisionPoolSpanApi spans({int status = 0, double score = 0.5}) => (
+    setSpan: (owner, row, span) {
+      calls.add(('span', owner, row, span));
+      return true;
+    },
+    setType: (owner, id, type) {
+      calls.add(('type', owner, id, type));
+      return true;
+    },
+    maxSpans: (_) => 1024,
+    readScore: (ctx, id, out) {
+      calls.add(('read score', ctx, id));
+      if (status == 0) out.value = score;
+      return status;
+    },
+  );
+
+  Float32List runSpans(
+    LlamaCppObjectCalls api, {
+    bool enabled = true,
+    List<int> tokens = const [1, 2, 3],
+    List<int> ids = const [1, 2, 3],
+    List<int> types = const [1, 4, 4],
+    int limit = 3,
+  }) => api.decisionBatchPoolSpans(
+    context,
+    Int32List.fromList(tokens),
+    Int32List.fromList(ids),
+    Int32List.fromList(types),
+    embeddingsEnabled: enabled,
+    vocabSize: 4,
+    capacity: 3,
+    maxSpans: limit,
+  );
+
+  test(
+    'marks all rows and reads only option scores after the single decode',
+    () {
+      expect(runSpans(objectCalls(poolSpans: spans())), [0.5, 0.5]);
+      expect(calls, [
+        ('init', context),
+        for (var row = 0; row < 3; row++) ...[
+          ('add', batch, 0, row + 1),
+          ('position', batch, row, row),
+          ('embedding row', batch, row, true),
+          ('span', batch, row, row + 1),
+        ],
+        ('type', batch, 1, 1),
+        ('type', batch, 2, 4),
+        ('type', batch, 3, 4),
+        ('process', context, 1, batch),
+        ('read score', context, 2),
+        ('read score', context, 3),
+        ('free', batch),
+      ]);
+    },
+  );
+
+  test(
+    'a Clef context without embeddings enabled is refused before dispatch',
+    () {
+      expect(
+        () => runSpans(objectCalls(poolSpans: spans()), enabled: false),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            contains('embeddings enabled'),
+          ),
+        ),
+      );
+      expect(calls, isEmpty);
+    },
+  );
+
+  test('refuses invalid token and span layouts before batch allocation', () {
+    final api = objectCalls(poolSpans: spans());
+    for (final (tokens, ids, types, limit) in [
+      ([1, 2, 3, 0], [1, 2, 3, 0], [1, 4, 4], 3),
+      ([1], [1], [2, 4], 3),
+      ([1, 2, 4], [1, 2, 3], [1, 4, 4], 3),
+      ([1, 2, 3], [1, 2], [1, 4, 4], 3),
+      ([1, 2, 3], [1, 2, 3], [1, 4, 4], 2),
+      ([1, 2, 3], [1, 2, 4], [1, 4, 4], 3),
+      ([1, 2, 3], [1, 2, 1], [2, 4], 3),
+      ([1, 2, 3], [1, 2, 0], [2, 4, 4], 3),
+      ([1, 2, 3], [1, 2, 3], [4, 2, 4], 3),
+      ([1, 2, 3], [1, 2, 3], [1, 4, 2], 3),
+      ([1, 2, 3], [1, 2, 3], [2, 0, 4], 3),
+    ]) {
+      expect(
+        () =>
+            runSpans(api, tokens: tokens, ids: ids, types: types, limit: limit),
+        throwsA(
+          anyOf(isA<LlamaDecisionException>(), isA<LlamaContextException>()),
+        ),
+        reason: '$tokens $ids $types $limit',
+      );
+    }
+    expect(calls, isEmpty);
+  });
+
+  test('failed decode never reads a score and still frees its batch', () {
+    result = 2;
+    expect(
+      () => runSpans(objectCalls(poolSpans: spans())),
+      throwsA(isA<LlamaInferenceException>()),
+    );
+    expect(calls.sublist(calls.length - 2), [
+      ('process', context, 1, batch),
+      ('free', batch),
+    ]);
+  });
+
+  for (final (status, score) in [
+    (-3, 0.0),
+    (-2, 0.0),
+    (-1, 0.0),
+    (0, double.nan),
+    (0, double.infinity),
+    (0, double.negativeInfinity),
+  ]) {
+    test('refuses invalid Clef score status=$status score=$score', () {
+      expect(
+        () => runSpans(
+          objectCalls(
+            poolSpans: spans(status: status, score: score),
+          ),
+        ),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+      expect(calls.sublist(calls.length - 2), [
+        ('read score', context, 2),
+        ('free', batch),
+      ]);
+    });
+  }
+
+  for (final arch in ['clef', 'llama']) {
+    test('$arch allocates its decision context without any warm-up decode', () {
+      final directory = Directory.systemTemp.createTempSync();
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final fixture = writeSyntheticLlamaGguf(
+        '${directory.path}/model.gguf',
+        stringMetadata: {'clef.decision.type': 'clef'},
+      );
+      final recording = RecordingExitTeardown(
+        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      );
+      final service = LlamaCppService(
+        modelArchitecture: (_) => arch,
+        objectCalls: objectCalls(poolSpans: spans(), recording: recording),
+      )..initializeBackend();
+      addTearDown(service.dispose);
+      const params = ModelParams(
+        device: ComputeDevice.cpu,
+        contextSize: 64,
+        batchSize: 64,
+        microBatchSize: 64,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+      );
+      final model = service.loadModel(fixture.path, params);
+      final handle = service.createGgufDecisionContext(model, params);
+      expect(
+        recording.contextOutput.single,
+        arch == 'clef'
+            ? (true, llama_pooling_type.LLAMA_POOLING_TYPE_NONE.value)
+            : (false, llama_pooling_type.LLAMA_POOLING_TYPE_UNSPECIFIED.value),
+      );
+      expect(recording.decodedTokens, isEmpty);
+      expect(calls, isEmpty);
+      if (arch == 'clef') {
+        expect(
+          () => service.embed(handle, 'two or more tokens'),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(
+          () => service.embedBatch(handle, ['two or more tokens']),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(
+          () => service.embedContentBatch(handle, [
+            LlamaEmbeddingInput([const LlamaTextContent('two or more tokens')]),
+          ]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(recording.decodedTokens, isEmpty);
+        expect(calls, isEmpty);
+      }
+    });
+  }
+
+  test('Clef refuses a malformed special-token spelling at load', () {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final fixture = writeSyntheticLlamaGguf(
+      '${directory.path}/model.gguf',
+      byteFallback: false,
+      stringMetadata: {'clef.decision.type': 'clef'},
+    );
+    final bytes = fixture.readAsBytesSync();
+    final at = bytes.indexOf(0x3c);
+    expect(bytes.sublist(at, at + 5), '<unk>'.codeUnits);
+    bytes.setAll(at, utf8.encode('ab😀').take(5));
+    fixture.writeAsBytesSync(bytes);
+    final service = LlamaCppService(
+      modelArchitecture: (_) => 'clef',
+      objectCalls: objectCalls(poolSpans: spans()),
+    )..initializeBackend();
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      device: ComputeDevice.cpu,
+      contextSize: 64,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+    );
+    final handle = service.createGgufDecisionContext(
+      service.loadModel(fixture.path, params),
+      params,
+    );
+    expect(
+      () => service.decisionLogitsInfo(handle),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('token id 0'), contains('UTF-8')),
+        ),
+      ),
+    );
+    expect(calls, isEmpty);
+  });
+
+  for (final arch in ['clef', 'clef2', 'clef-omni']) {
+    test(
+      '$arch refuses a one-token batch or microbatch limit before creating a context',
+      () {
+        final directory = Directory.systemTemp.createTempSync();
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final fixture = writeSyntheticLlamaGguf('${directory.path}/model.gguf');
+        final recording = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        final service = LlamaCppService(
+          modelArchitecture: (_) => arch,
+          objectCalls: objectCalls(recording: recording),
+        )..initializeBackend();
+        addTearDown(service.dispose);
+        final model = service.loadModel(
+          fixture.path,
+          const ModelParams(device: ComputeDevice.cpu),
+        );
+        for (final (batch, microbatch) in [(1, 1), (16, 1)]) {
+          expect(
+            () => service.createContext(
+              model,
+              ModelParams(
+                device: ComputeDevice.cpu,
+                contextSize: 64,
+                batchSize: batch,
+                microBatchSize: microbatch,
+              ),
+            ),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (e) => e.message,
+                'message',
+                contains('at least 2 tokens'),
+              ),
+            ),
+          );
+        }
+        expect(recording.contextConfigs, isEmpty);
+        expect(recording.decodedTokens, isEmpty);
+      },
+    );
+  }
 
   test('service rejects a context handle that has not been loaded', () {
     final service = LlamaCppService();
