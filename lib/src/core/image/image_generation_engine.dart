@@ -559,9 +559,9 @@ class ImageGenerationEngine
   ///   one; and what the download manager throws for a failed download.
   /// - [LlamaStateException] when [download]'s cancel token cancels the
   ///   load, and while another generation or load is running.
-  /// - [LlamaUnsupportedException] for IP-Adapter outside its qualified
-  ///   checkpoint, encoder, runtime and macOS arm64 CPU or Metal recipe.
-  ///   See [IpAdapterImageGenerationRequest].
+  /// - [LlamaUnsupportedException] for IP-Adapter outside its checkpoint,
+  ///   encoder and runtime recipe, or off macOS arm64 CPU/Metal and Linux or
+  ///   Windows x64 CPU/Vulkan. See [IpAdapterImageGenerationRequest].
   /// - [LlamaUnsupportedException] for a ControlNet outside a qualified
   ///   recipe or when the runtime cannot confirm the expected family and
   ///   loaded component. See [ControlNetImageGenerationRequest].

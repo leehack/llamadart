@@ -44,16 +44,8 @@ Use the following files, with these SHA-256 digests.
 | Adapter | `h94/IP-Adapter@018e402774aeeddd60609b4ecdb7e298259dc729`, `models/ip-adapter_sd15.safetensors` | 44,642,768 | Apache-2.0 | `289b45f16d043d0bf542e45831f971dcdaabe18b656f11e86d9dfba7e9ee3369` |
 | Vision encoder | Same adapter revision, `models/image_encoder/model.safetensors` | 2,528,373,448 | Apache-2.0 | `6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030` |
 
-```sh
-dart run tool/testing/run_local_e2e.dart --list
-export LLAMADART_SD15_IP_ADAPTER="$adapter" LLAMADART_SD15_CLIP_VISION="$vision"
-dart run tool/testing/run_local_e2e.dart --scenario image-ip-adapter \
-  --model-path "$checkpoint" --backend cpu --dry-run
-TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
-  --scenario image-ip-adapter --model-path "$checkpoint" --backend cpu
-```
-
-Repeat with `--backend metal`. The scenario uses 256×256 images at seed 42
+The scenario requires all three model paths and the matching direct C parity
+PPM. It uses 256×256 images at seed 42
 to check steering, two references, two strengths, deterministic replay,
 ordinary requests after conditioning, extreme aspect ratio, and cancellation
 and reuse. Zero strength must match ordinary generation for Euler/discrete,
@@ -73,6 +65,10 @@ clang++ -std=c++17 -O2 -I"$runtime/include" -L"$runtime/lib" \
 "$scratch/ip-adapter-reference" "$checkpoint" "$adapter" "$vision" \
   cpu "$scratch/orange.ppm"
 export LLAMADART_IP_ADAPTER_NATIVE_RGB="$scratch/orange.ppm"
+export LLAMADART_SD15_IP_ADAPTER="$adapter" LLAMADART_SD15_CLIP_VISION="$vision"
+dart run tool/testing/run_local_e2e.dart --list
+dart run tool/testing/run_local_e2e.dart --scenario image-ip-adapter \
+  --model-path "$checkpoint" --backend cpu --dry-run
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
   --scenario image-ip-adapter --model-path "$checkpoint" --backend cpu
 ```
@@ -124,12 +120,21 @@ cl.exe /nologo /std:c++17 /O2 /EHsc /DSD_BUILD_SHARED_LIB "/I$runtime\include" "
 ```
 
 For CPU, pass `cpu orange.ppm` after the three model files and run the Dart
-scenario with `--backend cpu`. For Vulkan, pass `Vulkan0 orange.ppm` and use
-`--backend vulkan`. The direct comparison uses 512×512 at 12 steps. In each
-case, set `LLAMADART_IP_ADAPTER_NATIVE_RGB` to the matching PPM. Vulkan also
-checks for spatially varied RGB in a second 512×512/12-step render with
-default kernel settings. This catches black or constant output, including
-a wholly NaN decode that converts to a constant RGB image.
+scenario with `--backend cpu`. For Vulkan, pass the same discrete GPU slot
+that Dart selects, such as `Vulkan0`, followed by `orange.ppm`, and run with
+`--backend vulkan`. The slot depends on device enumeration. The direct
+comparison uses 512×512 at 12 steps. Set `LLAMADART_IP_ADAPTER_NATIVE_RGB`
+to the matching PPM. Vulkan also compares a 512×512/12-step default-kernel
+render with the reference and reports its mean absolute RGB error as
+`vulkanDefaultMae`. The error must be below 12 RGB levels and below half
+the distance from the reference to the same-backend unconditioned render.
+The Metal calibration measured 0.38 levels with default kernels and 81.38
+without conditioning. This leaves room for backend drift while requiring
+the output to stay closer to the reference than an unsteered render.
+
+The engine admits AMD, Intel and integrated Vulkan GPUs. These devices are
+untested with IP-Adapter. On a slow machine the first load can outlast the
+native exit wait. Let the load finish and dispose the engine before exiting.
 
 ### Measured replay
 
