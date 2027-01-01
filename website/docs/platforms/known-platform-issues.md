@@ -251,8 +251,13 @@ feature. For which runtime supports which feature, see the
   later-token latency from 57 to 63 ms. Runtime shader compilation recurs at
   each app start and can recur for new prompt shapes. Set
   `GGML_VK_DISABLE_CODEGEN=1` in the process before the backend loads to avoid
-  the compilation pause, at a cost of about 2 ms per token. The default CPU
-  route avoids shader compilation and was faster in the same short test.
+  the compilation pause, at a cost of about 2 ms per token. In the Android
+  host, call `android.system.Os.setenv("GGML_VK_DISABLE_CODEGEN", "1", true)`
+  before Dart starts. From Dart, call libc `setenv` via FFI before the first
+  model load or device probe. `Platform.environment` is read-only. The presence
+  of the variable, including with value `0`, disables code generation for all
+  Vulkan devices in the process. The default CPU route avoids shader
+  compilation and was faster in the same short test.
   Other Mali phones were not measured in this comparison.
   [Native v1.3.0 qualification (#397)](https://github.com/leehack/llamadart-native/blob/65ee2ebc5406642dae91040aa8156aef4185d850/docs/v130_qualification.md#known-slowdown-mali-g715-vulkan).
 

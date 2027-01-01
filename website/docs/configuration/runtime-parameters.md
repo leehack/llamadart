@@ -189,6 +189,10 @@ try {
   CUDA host (RTX 2080 8 GiB on Windows). On Metal with unified memory, caching
   adds copies within system memory. Multi-GPU is untested.
 
+  With a positive budget, llama.cpp v1.3.0 warms the cache during context
+  creation on Metal and CUDA. Set `LLAMA_MOE_CACHE_WARMUP=0` before creating
+  the context to skip warmup.
+
   On CUDA, use a budget large enough to avoid excessive copies and aim to
   keep roughly 600 MiB or more of dedicated VRAM free at peak. Compare
   end-to-end throughput with the cache off. A small cache can slow generation,

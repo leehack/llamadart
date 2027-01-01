@@ -896,6 +896,13 @@ void main() {
     }
 
     final limit = longestRoot();
+    final docs = File('website/docs/platforms/native-build-hooks.md');
+    final documented = RegExp(
+      r'(\d+) characters or fewer for the pinned (v[\w.-]+) release',
+    ).firstMatch(docs.readAsStringSync());
+    expect(documented, isNotNull, reason: 'CUDA cache path limit in docs');
+    expect(int.parse(documented![1]!), limit);
+    expect(documented[2], llamaCppTag);
     await check(limit);
     await expectLater(
       check(limit + 1),

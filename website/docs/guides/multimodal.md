@@ -471,7 +471,7 @@ runtime requirements, see [Speech to text](./speech-to-text).
 
 ## Tuning notes
 
-- The Wuffs decoder in native llama.cpp `v1.2.0` and the
+- The Wuffs decoder in native llama.cpp `v1.3.0` and the
   [pinned Web bridge](../platforms/webgpu-bridge#pinned-bridge-assets) accepts
   BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA. Convert PSD, Radiance HDR, and
   Softimage PIC before sending them to the engine. On desktop llama.cpp
