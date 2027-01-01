@@ -193,8 +193,8 @@ regenerate the C++ oracle with final argument `512` and run Dart with
 `LLAMADART_ERNIE_SKIP_1024=1`. This skips 1024×1024 RGB parity and still
 requires an allocation failure at that size and an identical 512×512 render
 on the same engine. The test accepts `LlamaImageOutOfMemoryException` or
-the generic `LlamaInferenceException` with an explicit Vulkan allocation
-failure from that request. See [#3498](https://github.com/leehack/llamadart/issues/3498).
+the generic `LlamaInferenceException`, each only with an explicit Vulkan
+allocation failure in the native log of that request. See [#3498](https://github.com/leehack/llamadart/issues/3498).
 Record the GPU and VRAM.
 Timeouts, device loss and driver resets fail the run.
 
