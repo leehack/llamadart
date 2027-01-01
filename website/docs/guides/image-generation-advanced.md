@@ -672,6 +672,11 @@ Qwen3-4B text encoder and standard 32-channel FLUX.2 Safetensors VAE.
 The VAE encodes each reference, and the transformer attends to them in
 order at each sampling step. This recipe needs no vision encoder.
 
+Linux and Windows x64 Vulkan admit the same GPU recipe with
+stable-diffusion-native v0.5.0-8 or later. The 512×512 suite passed on the
+NVIDIA L4 on Linux and RTX 2080 on Windows. AMD, Intel and integrated
+Vulkan GPUs are admitted and untested.
+
 ```dart
 final engine = await ImageGenerationEngine.load(
   ImageGenerationModel(
@@ -711,8 +716,9 @@ try {
   before creating the request. Masks are refused.
 - The request copies references in order and owns them until the native
   call ends, including after cancellation.
-- The model can drop or duplicate subjects. Reversing the blue square and
-  red circle references produced two red circles and omitted the blue square.
+- Changing reference order or using three or more references can duplicate
+  or drop subjects. In the Vulkan runs, reversing two inputs produced two
+  red circles, and the three-reference edit dropped the blue square.
 - Pass `steps: 4` and `guidanceScale: 1` for distilled 4B. Omitting guidance
   uses the generic default of 7. Leave sampler and scheduler unset for
   native Euler and the FLUX.2 schedule.

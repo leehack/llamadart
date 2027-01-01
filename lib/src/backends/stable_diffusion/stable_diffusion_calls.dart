@@ -221,6 +221,7 @@ final class StableDiffusionCalls {
     this.upscaler,
     this.supportsSdxlDiffusersV1 = false,
     this.supportsDiffusersFp16V1 = false,
+    this.supportsVulkanAttentionSplitV1 = false,
     this.loadsFp8AsF16OnMetal = false,
     this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
@@ -516,6 +517,18 @@ final class StableDiffusionCalls {
             ),
           )
         : null;
+    final bool Function()? gpuDeviceLost = optional(
+      () => function<_GpuDeviceLostNative>(
+        'sd_dart_gpu_device_lost',
+      ).asFunction(),
+    );
+    final graphSplit = optional(
+      () => StableDiffusionGraphSplitCalls(
+        threshold: function<_GraphSplitThresholdNative>(
+          'sd_dart_graph_split_threshold',
+        ).asFunction(),
+      ),
+    );
     return StableDiffusionCalls(
       progressEnable: function<_ProgressEnableNative>(
         'sd_dart_progress_enable',
@@ -599,18 +612,15 @@ final class StableDiffusionCalls {
         ),
       ),
       gpu: StableDiffusionGpuCalls.tryResolve(symbol),
-      gpuDeviceLost: optional(
-        () => function<_GpuDeviceLostNative>(
-          'sd_dart_gpu_device_lost',
-        ).asFunction(),
-      ),
-      graphSplit: optional(
-        () => StableDiffusionGraphSplitCalls(
-          threshold: function<_GraphSplitThresholdNative>(
-            'sd_dart_graph_split_threshold',
-          ).asFunction(),
-        ),
-      ),
+      gpuDeviceLost: gpuDeviceLost,
+      graphSplit: graphSplit,
+      supportsVulkanAttentionSplitV1:
+          gpuDeviceLost != null &&
+          graphSplit != null &&
+          stableDiffusionReleaseAtLeast(
+            releaseTag,
+            stableDiffusionVulkanAttentionSplitRelease,
+          ),
       preview: preview,
       upscaler: upscaler,
       supportsSdxlDiffusersV1:
@@ -823,6 +833,11 @@ final class StableDiffusionCalls {
 
   /// The selected owner artifact supports the Diffusers fp16 filename fallback.
   final bool supportsDiffusersFp16V1;
+
+  /// The pinned artifact cuts Vulkan submissions for flash and regular
+  /// attention. v0.5.0-7 shares these exports, so the release floor relies
+  /// on the hook verifying the artifact.
+  final bool supportsVulkanAttentionSplitV1;
 
   /// Whether the runtime loads FP8 weights a Metal backend computes with as
   /// F16, so FP8 weights can reach a Metal context without aborting the

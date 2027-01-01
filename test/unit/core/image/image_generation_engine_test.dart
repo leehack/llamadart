@@ -35,6 +35,11 @@ const _locon = '/models/locon.safetensors';
 const _fullDiff = '/models/diff.safetensors';
 const _biasDiff = '/models/diff-b.safetensors';
 const _gib = 1 << 30;
+const _desktopImageGpus = [
+  ('linux', 'NVIDIA L4', true),
+  ('windows', 'NVIDIA GeForce RTX 2080', true),
+  ('linux', 'AMD Radeon', false),
+];
 const _nvidiaDevices = 'Vulkan0\tNVIDIA L4\nCPU\tHost\n';
 
 StableDiffusionGpuMemory _gpuMemory(String name, {bool integrated = false}) => (
@@ -1508,6 +1513,8 @@ void main() {
           'v0.4.0 runtime',
           'cpu',
           'vulkan',
+          'linux Vulkan',
+          'windows Vulkan',
           'schnell',
           'missing T5-XXL',
           'family',
@@ -1533,9 +1540,20 @@ void main() {
           if (kind == 'v0.4.0 runtime') {
             driver.status = _available('MTL0\tApple M4\n');
           }
-          if (kind == 'vulkan') {
+          if (kind.toLowerCase().endsWith('vulkan')) {
+            if (kind.contains(' ')) {
+              final host = kind.split(' ').first;
+              driver
+                ..operatingSystem = host
+                ..isLinuxX64 = host == 'linux'
+                ..isWindowsX64 = host == 'windows';
+            }
             driver
-              ..status = _available(_nvidiaDevices, commit: 'be48649')
+              ..status = _available(
+                _nvidiaDevices,
+                commit: 'be48649',
+                supportsVulkanAttentionSplitV1: true,
+              )
               ..gpuMemoryOverride = _nvidiaMemory;
           }
           if (kind == 'legacy session') {
@@ -1557,7 +1575,9 @@ void main() {
             params: ImageModelParams(
               device: switch (kind) {
                 'cpu' => ComputeDevice.cpu,
-                'vulkan' => ComputeDevice.gpu,
+                'vulkan' ||
+                'linux Vulkan' ||
+                'windows Vulkan' => ComputeDevice.gpu,
                 _ => ComputeDevice.auto,
               },
             ),
@@ -4610,6 +4630,24 @@ void main() {
         expect(driver.started, isEmpty);
       });
 
+      for (final (host, card, flash) in _desktopImageGpus) {
+        test('uses default Vulkan kernels for ERNIE on $card', () async {
+          driver
+            ..operatingSystem = host
+            ..isLinuxX64 = host == 'linux'
+            ..isWindowsX64 = host == 'windows'
+            ..status = _available('Vulkan0\t$card\nCPU\tHost')
+            ..gpuMemoryOverride = () => [_gpuMemory('Vulkan0 ($card)')];
+          final engine = await load(
+            split(ernie, [vae, ministral]),
+            params: const ImageModelParams(device: ComputeDevice.gpu),
+          );
+          expect((await engine.capabilities).modelVersion, 'Ernie Image');
+          expect(driver.started.single.flashAttention, flash);
+          expect(driver.started.single.vaeDirectConvolution, isTrue);
+        });
+      }
+
       test('loads matching files for text-to-image', () async {
         final engine = await load(split(ministral, [vae, ernie]));
         final capabilities = await engine.capabilities;
@@ -4749,55 +4787,103 @@ void main() {
         },
       );
 
-      for (final excluded in [
-        'macos x64',
-        'linux',
-        'windows',
-        'ios',
-        'CPU',
-        'Vulkan',
-        'be48649',
-        '3f8527a',
-        'text encoder on CPU',
-        'VAE on CPU',
-      ]) {
-        test('refuses reference editing on $excluded', () async {
-          driver
-            ..operatingSystem = switch (excluded) {
-              'linux' || 'windows' || 'ios' => excluded,
-              _ => 'macos',
-            }
-            ..isMacosX64 = excluded == 'macos x64'
-            ..status = _available(
-              excluded == 'Vulkan'
-                  ? _nvidiaDevices
-                  : 'MTL0\tTest GPU\nCPU\tHost',
-              commit: switch (excluded) {
-                'be48649' || '3f8527a' => excluded,
-                _ => 'da52b0f',
-              },
-              splitsGraphsOnMetal: true,
+      for (final (host, card, flash) in _desktopImageGpus) {
+        test(
+          'admits FLUX.2 klein reference editing on $host x64 with $card',
+          () async {
+            driver
+              ..operatingSystem = host
+              ..isLinuxX64 = host == 'linux'
+              ..isWindowsX64 = host == 'windows'
+              ..status = _available(
+                'Vulkan0\t$card\nCPU\tHost',
+                supportsVulkanAttentionSplitV1: true,
+              )
+              ..gpuMemoryOverride = () => [_gpuMemory('Vulkan0 ($card)')];
+            final engine = await load(
+              split(klein, [vae, qwen]),
+              params: const ImageModelParams(device: ComputeDevice.gpu),
             );
-          final device = excluded == 'CPU'
-              ? ComputeDevice.cpu
-              : ComputeDevice.gpu;
-          final placement = ImageModelPlacement(
-            textEncoderOnCpu: excluded == 'text encoder on CPU',
-            vaeOnCpu: excluded == 'VAE on CPU',
-          );
+            expect(
+              (await engine.capabilities).supportedReferenceEditingRecipes,
+              {ImageReferenceEditingRecipe.flux2Klein},
+            );
+            expect(driver.started.single.flashAttention, flash);
+            expect(driver.started.single.vaeDirectConvolution, isTrue);
+            await engine.generateImage(edit([red, blue]));
+            expect(driver.session.requests.single.references, hasLength(2));
+          },
+        );
+      }
+
+      for (final (host, x64, backend, splitSupport, commit, placement) in [
+        ('macos', true, 'MTL0', false, 'da52b0f', const ImageModelPlacement()),
+        ('macos', false, 'CPU', false, 'da52b0f', const ImageModelPlacement()),
+        (
+          'macos',
+          false,
+          'Vulkan0',
+          true,
+          'da52b0f',
+          const ImageModelPlacement(),
+        ),
+        ('ios', false, 'MTL0', false, 'da52b0f', const ImageModelPlacement()),
+        ('android', false, 'CPU', true, 'da52b0f', const ImageModelPlacement()),
+        for (final host in ['linux', 'windows']) ...[
+          (
+            host,
+            false,
+            'Vulkan0',
+            true,
+            'da52b0f',
+            const ImageModelPlacement(),
+          ),
+          (
+            host,
+            true,
+            'Vulkan0',
+            false,
+            'da52b0f',
+            const ImageModelPlacement(),
+          ),
+          (host, true, 'Vulkan0', true, 'be48649', const ImageModelPlacement()),
+          (host, true, 'CPU', true, 'da52b0f', const ImageModelPlacement()),
+          (host, true, 'OpenCL0', true, 'da52b0f', const ImageModelPlacement()),
+          (host, true, 'MTL0', true, 'da52b0f', const ImageModelPlacement()),
+        ],
+        ('macos', false, 'MTL0', false, 'be48649', const ImageModelPlacement()),
+        ('macos', false, 'MTL0', false, '3f8527a', const ImageModelPlacement()),
+        for (final (host, backend) in [('macos', 'MTL0'), ('linux', 'Vulkan0')])
+          for (final placement in [
+            const ImageModelPlacement(textEncoderOnCpu: true),
+            const ImageModelPlacement(vaeOnCpu: true),
+          ])
+            (host, host == 'linux', backend, true, 'da52b0f', placement),
+      ]) {
+        test('refuses reference editing on $host x64=$x64 $backend, '
+            'split=$splitSupport $commit, CPU text=${placement.textEncoderOnCpu} '
+            'VAE=${placement.vaeOnCpu}', () async {
+          driver
+            ..operatingSystem = host
+            ..isMacosX64 = host == 'macos' && x64
+            ..isLinuxX64 = host == 'linux' && x64
+            ..isWindowsX64 = host == 'windows' && x64
+            ..status = _available(
+              '$backend\tTest device${backend == 'CPU' ? '' : '\nCPU\tHost'}',
+              commit: commit,
+              supportsVulkanAttentionSplitV1: splitSupport,
+              splitsGraphsOnMetal: host == 'ios',
+            );
           final engine = await load(
             split(klein, [vae, qwen]),
-            params: ImageModelParams(device: device),
+            params: ImageModelParams(
+              device: backend == 'CPU' ? ComputeDevice.cpu : ComputeDevice.gpu,
+            ),
             placement: placement,
           );
-          expect(
-            (await engine.capabilities).supportsReferenceImageEditing,
-            isFalse,
-          );
-          expect(
-            (await engine.capabilities).supportedReferenceEditingRecipes,
-            isEmpty,
-          );
+          final caps = await engine.capabilities;
+          expect(caps.supportsReferenceImageEditing, isFalse);
+          expect(caps.supportedReferenceEditingRecipes, isEmpty);
           await expectLater(
             engine.generate(edit([red])),
             throwsA(isA<LlamaUnsupportedException>()),
@@ -4805,6 +4891,33 @@ void main() {
           expect(driver.session.requests, isEmpty);
         });
       }
+
+      test('Web refuses the FLUX.2 klein component set before load', () async {
+        driver
+          ..operatingSystem = 'web'
+          ..status = _available('WebGPU\tTest GPU');
+        ModelSource remote(String path) {
+          final source = ModelSource.url(
+            Uri.parse('https://example.test$path'),
+          );
+          downloads.remoteHeaders[source.fileName] = driver.headers[path]!;
+          return source;
+        }
+
+        await expectLater(
+          load(
+            ImageGenerationModel(
+              remote(klein),
+              components: [
+                ImageModelComponent.auto(remote(vae)),
+                ImageModelComponent.auto(remote(qwen)),
+              ],
+            ),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(driver.started, isEmpty);
+      });
 
       test('requires the session reference editing interface', () async {
         driver.sessionOverride = _LegacySession(driver.session);
@@ -7471,6 +7584,7 @@ StableDiffusionRuntimeStatus _available(
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
   bool supportsIpAdapterProgramV1 = false,
+  bool supportsVulkanAttentionSplitV1 = false,
   bool supportsSamplingPreviewsV1 = false,
   bool gpuDeviceLost = false,
 }) => StableDiffusionRuntimeStatus.available(
@@ -7483,6 +7597,7 @@ StableDiffusionRuntimeStatus _available(
   splitsGraphsOnMetal: splitsGraphsOnMetal,
   supportsRequiredLorasV1: supportsRequiredLorasV1,
   supportsIpAdapterProgramV1: supportsIpAdapterProgramV1,
+  supportsVulkanAttentionSplitV1: supportsVulkanAttentionSplitV1,
   supportsSamplingPreviewsV1: supportsSamplingPreviewsV1,
 );
 

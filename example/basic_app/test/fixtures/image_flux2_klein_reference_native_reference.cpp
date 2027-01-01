@@ -5,7 +5,9 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#ifndef _WIN32
 #include <sys/resource.h>
+#endif
 #include <vector>
 
 #include "sd_dart_wrapper.h"
@@ -33,7 +35,7 @@ void check(sd_status_t status, const char* operation) {
 Tensor read_rgb(const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     std::vector<uint8_t> bytes(rgb_bytes);
-    if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) ||
+    if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())) ||
         input.peek() != std::ifstream::traits_type::eof()) {
         fail("read reference RGB");
     }
@@ -72,22 +74,35 @@ void render(sd_ctx_t* ctx, const char* prompt,
         fail("verify result shape");
     }
     std::ofstream output(path, std::ios::binary);
-    output.write(static_cast<const char*>(sd_tensor_data(image)), rgb_bytes);
+    output.write(static_cast<const char*>(sd_tensor_data(image)), static_cast<std::streamsize>(rgb_bytes));
     output.close();
     if (!output) fail("write result");
 
-    rusage usage{};
-    if (getrusage(RUSAGE_SELF, &usage) != 0) fail("measure peak RSS");
     std::cout << "ORACLE " << refs.size() << " refs: "
               << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
-              << " ms; peak RSS " << usage.ru_maxrss << " bytes\n";
+              << " ms";
+#ifndef _WIN32
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) != 0) fail("measure peak RSS");
+#if defined(__APPLE__)
+    std::cout << "; peak RSS " << usage.ru_maxrss << " bytes";
+#else
+    std::cout << "; peak RSS " << usage.ru_maxrss << " KiB";
+#endif
+#endif
+    std::cout << '\n';
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
-        std::cerr << "Usage: reference MODEL LLM VAE FIXTURE_DIR EDIT_PROMPT ORDER_PROMPT\n";
+    const char* backend = argc > 7 ? argv[7] : "gpu";
+    const std::string flash = argc > 8 ? argv[8] : "on";
+    const std::string direct = argc > 9 ? argv[9] : "off";
+    if (argc < 7 || argc > 10 || (flash != "on" && flash != "off") ||
+        (direct != "on" && direct != "off")) {
+        std::cerr << "Usage: reference MODEL LLM VAE FIXTURE_DIR EDIT_PROMPT ORDER_PROMPT "
+                     "[BACKEND] [FLASH=on|off] [DIRECT=on|off]\n";
         return EXIT_FAILURE;
     }
     const std::string dir = argv[4];
@@ -101,14 +116,14 @@ int main(int argc, char** argv) {
     check(sd_opt_set_string(opt, "diffusion_model_path", argv[1]), "transformer");
     check(sd_opt_set_string(opt, "llm_path", argv[2]), "text encoder");
     check(sd_opt_set_string(opt, "vae_path", argv[3]), "VAE");
-    check(sd_opt_set_string(opt, "backend", "gpu"), "backend");
+    check(sd_opt_set_string(opt, "backend", backend), "backend");
     check(sd_opt_set_bool(opt, "eager_load", true), "eager load");
     check(sd_opt_set_bool(opt, "auto_fit", true), "automatic fit");
     check(sd_opt_set_bool(opt, "batched_cfg", false), "batched CFG");
-    check(sd_opt_set_bool(opt, "diffusion_flash_attn", true), "diffusion flash attention");
-    check(sd_opt_set_bool(opt, "vae_conv_direct", false), "VAE direct convolution");
-    check(sd_opt_set_string(opt, "flash_attn_mode", "off,diffusion=on"), "flash attention");
-    check(sd_opt_set_string(opt, "conv_direct_mode", "off"), "direct convolutions");
+    check(sd_opt_set_bool(opt, "diffusion_flash_attn", flash == "on"), "diffusion flash attention");
+    check(sd_opt_set_bool(opt, "vae_conv_direct", direct == "on"), "VAE direct convolution");
+    check(sd_opt_set_string(opt, "flash_attn_mode", flash == "on" ? "off,diffusion=on" : "off"), "flash attention");
+    check(sd_opt_set_string(opt, "conv_direct_mode", direct == "on" ? "off,vae=on" : "off"), "direct convolutions");
     check(sd_opt_set_int(opt, "n_threads", 2), "threads");
     sd_ctx_t* native = nullptr;
     check(sd_dart_ctx_create_v2(opt, &native), "load");

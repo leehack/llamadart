@@ -116,10 +116,10 @@ description: >-
   `ImageHiresUpscaler.latent` (no model upscaler). Progress events carry
   `pass` 0 then 1; the second pass runs the requested `steps` on v0.5.0.
   A cancelled or failed second pass returns no images.
-- On macOS arm64 Metal with the pinned runtime, use `ReferenceImageEditingRequest` and `ImageReferenceEditingRecipe.flux2Klein` for 1–4 ordered RGB references. Check `(await engine.capabilities).supportedReferenceEditingRecipes`.
+- On macOS arm64 Metal or Linux/Windows x64 Vulkan (v0.5.0-8+, tested on L4/RTX 2080), use `ReferenceImageEditingRequest` and `ImageReferenceEditingRecipe.flux2Klein` for 1–4 ordered RGB references. Check `(await engine.capabilities).supportedReferenceEditingRecipes`.
   Load the distilled 4B transformer, Qwen3-4B and standard FLUX.2 Safetensors VAE. Pass `steps: 4` and `guidanceScale: 1` (omitted guidance is 7).
   Base 4B has the same header as distilled 4B. Only distilled was measured for editing. GGUF and small-decoder VAEs keep their text-to-image loading behavior.
-  The model can drop or duplicate subjects. Reversing blue-square and red-circle references produced two red circles and omitted the blue square.
+  Changing order or using three or more references can drop or duplicate subjects. The Vulkan runs produced two red circles when reversed and dropped the blue square with three references.
   Output and all references share one size with sides in multiples of 64 and area ≤1024×1024 pixels. Crop and resize first. Use decoded `ImageEditingPixels.rgb`.
   On the historical v0.3.0-1 macOS Metal runtime, `fluxKontext` used one RGB image at guidance 1 with FLUX.1 Kontext [dev], `ae`, CLIP-L and T5-XXL.
   Headers cannot tell Kontext from FLUX.1 [dev]. The current runtime still refuses Kontext (#1222). Unqualified recipes, devices and platforms throw `LlamaUnsupportedException`.
@@ -211,7 +211,7 @@ description: >-
     does not work. See [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
   - ERNIE-Image-Turbo Q4_K_M, Ministral-3-3B Q4_K_M (`llm`) and 32-channel FLUX.2 VAE qualify on macOS arm64 Metal.
     Use 8 steps and guidance 1 with native defaults. Proven encoder-width (3072) or decoder mismatches fail before load.
-    Base, CPU and other platforms are unqualified. See [pinned Apache 2.0 files](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
+    512×512 and 1024×1024 passed on Linux x64 L4 and Windows x64 RTX 2080 Vulkan. The 8 GB card needed nearly all available VRAM. Base, CPU and Web are unqualified. See [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
   - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
     `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
     `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors` ([pinned weights](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights)).

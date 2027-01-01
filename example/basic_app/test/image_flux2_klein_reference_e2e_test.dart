@@ -1,6 +1,6 @@
 @TestOn('vm')
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 15))
+@Timeout(Duration(minutes: 35))
 library;
 
 import 'dart:convert';
@@ -9,64 +9,23 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
-// ignore: implementation_imports
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
 import 'package:test/test.dart';
+
+import 'fixtures/image_flux2_klein_reference_inputs.dart';
+import 'fixtures/image_recipe_parity.dart';
 
 const _side = 512;
 const _seed = 42;
-const _runtimeSha =
-    '4350a653e6677a0f0a077aa817a2f9624b4bab0e853ff05df99a662aaea341dc';
-const _editPrompt =
-    'Change the red circle to blue. Keep the gray background and the dark bar.';
-const _orderPrompt =
-    'Place the shape from the first image on the left side and the shape from '
-    'the second image on the right side, side by side on a white background.';
 const _recipe = ImageReferenceEditingRecipe.flux2Klein;
 const _plain = ImageGenerationRequest(
-  prompt: _editPrompt,
+  prompt: kleinEditPrompt,
   width: _side,
   height: _side,
   seed: _seed,
   steps: 4,
   guidanceScale: 1,
 );
-
-final class _DlInfo extends Struct {
-  external Pointer<Utf8> filename;
-  external Pointer<Void> base;
-  external Pointer<Utf8> symbol;
-  external Pointer<Void> address;
-}
-
-String _loadedRuntime() {
-  final dladdr = DynamicLibrary.process()
-      .lookupFunction<
-        Int32 Function(Pointer<Void>, Pointer<_DlInfo>),
-        int Function(Pointer<Void>, Pointer<_DlInfo>)
-      >('dladdr');
-  return using((arena) {
-    final info = arena<_DlInfo>();
-    final address = StableDiffusionCalls.symbolAddress(
-      'sd_dart_generate_image_v2',
-    );
-    if (dladdr(address.cast(), info) == 0 || info.ref.filename == nullptr) {
-      throw StateError('Cannot identify the loaded stable_diffusion library.');
-    }
-    return info.ref.filename.toDartString();
-  });
-}
-
-Future<String> _digest(String path) async =>
-    (await sha256.bind(File(path).openRead()).single).toString();
-
-// The SDK rewrites LC_ID_DYLIB and re-signs its copy. These offsets in the
-// pinned Mach-O bracket the sections and link data after the load commands
-// and before LC_CODE_SIGNATURE.
-Future<Digest> _runtimePayload(String path) =>
-    sha256.bind(File(path).openRead(4096, 76564800)).single;
 
 String _required(String name) {
   final value = Platform.environment[name];
@@ -79,22 +38,6 @@ String _required(String name) {
 void _record(String name, Map<String, Object?> fields) {
   print('FLUX2_KLEIN_REFERENCE $name ${jsonEncode(fields)}');
 }
-
-ImageEditingPixels _fixture((int, int, int) Function(int, int) color) {
-  final pixels = Uint8List(_side * _side * 3);
-  for (var y = 0; y < _side; y++) {
-    for (var x = 0; x < _side; x++) {
-      final (r, g, b) = color(x, y);
-      final i = (y * _side + x) * 3;
-      pixels[i] = r;
-      pixels[i + 1] = g;
-      pixels[i + 2] = b;
-    }
-  }
-  return ImageEditingPixels.rgb(width: _side, height: _side, pixels: pixels);
-}
-
-int _square(int x) => x * x;
 
 ReferenceImageEditingRequest _edit(
   String prompt,
@@ -141,12 +84,18 @@ double _redMinusBlue(Uint8List pixels, int x0, int x1, int y0, int y1) {
 Future<Uint8List> _render(
   ImageGenerationEngine engine,
   String label,
-  ImageGenerationRequest request,
-) async {
+  ImageGenerationRequest request, {
+  int side = _side,
+  Directory? output,
+}) async {
   final result = await engine.generateImage(request);
   final image = result.images.single;
-  expect((image.width, image.height, image.channels), (_side, _side, 3));
+  expect((image.width, image.height, image.channels), (side, side, 3));
   expect(result.seed, _seed);
+  if (output != null) {
+    final name = label.replaceAll(' ', '-');
+    await File('${output.path}/$name.png').writeAsBytes(image.toPng());
+  }
   _record(label, {
     'milliseconds': result.elapsed.inMilliseconds,
     'peakRssBytes': ProcessInfo.maxRss,
@@ -225,151 +174,206 @@ Future<String> _withoutEncoder(String vae, Directory scratch) async {
   return file.path;
 }
 
+Future<(String, String, String)> _weights() async {
+  final model = _required('LLAMADART_FLUX2_KLEIN_MODEL');
+  final llm = _required('LLAMADART_FLUX2_KLEIN_LLM');
+  final vae = _required('LLAMADART_FLUX2_KLEIN_VAE');
+  for (final (path, digest) in [
+    (model, 'd1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4'),
+    (llm, 'f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a'),
+    (vae, '868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3'),
+  ]) {
+    expect(
+      await fileSha256(path),
+      digest,
+      reason: 'Use the pinned model bytes.',
+    );
+  }
+  return (model, llm, vae);
+}
+
+Future<ImageGenerationEngine> _load(
+  String model,
+  String llm,
+  String vae,
+  ComputeDevice device, {
+  bool? flashAttention,
+}) => ImageGenerationEngine.load(
+  ImageGenerationModel(
+    ModelSource.path(model),
+    components: [
+      ImageModelComponent.auto(ModelSource.path(llm)),
+      ImageModelComponent.auto(ModelSource.path(vae)),
+    ],
+  ),
+  params: ImageModelParams(
+    device: device,
+    threads: 2,
+    flashAttention: flashAttention,
+  ),
+);
+
 void main() {
   test(
-    'FLUX.2 klein 4B reference editing qualifies on macOS arm64 Metal',
+    'FLUX.2 klein 4B reference editing matches the native reference',
     () async {
-      expect(Abi.current(), Abi.macosArm64);
-      final model = _required('LLAMADART_FLUX2_KLEIN_MODEL');
-      final llm = _required('LLAMADART_FLUX2_KLEIN_LLM');
-      final vae = _required('LLAMADART_FLUX2_KLEIN_VAE');
-      final bundle = _required('LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE');
-      for (final (path, digest) in [
-        (
-          model,
-          'd1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4',
-        ),
-        (
-          llm,
-          'f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a',
-        ),
-        (
-          vae,
-          '868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3',
-        ),
-        ('$bundle/lib/libstable-diffusion.dylib', _runtimeSha),
-      ]) {
-        expect(
-          await _digest(path),
-          digest,
-          reason: 'Use the pinned model and runtime bytes.',
-        );
-      }
-      final loadedRuntime = _loadedRuntime();
+      final env = Platform.environment;
+      final device = env['LLAMADART_FLUX2_KLEIN_REFERENCE_DEVICE'] ?? 'metal';
+      final vulkan = device == 'vulkan';
+      expect(device, isIn(['metal', 'vulkan']));
       expect(
-        await _runtimePayload(loadedRuntime),
-        await _runtimePayload('$bundle/lib/libstable-diffusion.dylib'),
-        reason: 'Dart and the C oracle must load the same Mach-O payload.',
+        Abi.current(),
+        isIn(vulkan ? [Abi.linuxX64, Abi.windowsX64] : [Abi.macosArm64]),
       );
-      final loadedRuntimeSha = await _digest(loadedRuntime);
+      final (model, llm, vae) = await _weights();
+      final bundle = vulkan
+          ? null
+          : _required('LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE');
+      final loadedRuntimeSha = await verifyImageRecipeRuntime(
+        vulkan: vulkan,
+        bundle: bundle,
+      );
+      final outputPath = env['LLAMADART_IMAGE_OUTPUT_DIR'];
+      final output = outputPath == null
+          ? null
+          : await Directory(outputPath).create(recursive: true);
 
       final scratch = await Directory.systemTemp.createTemp(
         'flux2-klein-reference-',
       );
       addTearDown(() => scratch.delete(recursive: true));
-      final circle = _fixture((x, y) {
-        if (_square(x - 256) + _square(y - 224) <= _square(120)) {
-          return (200, 30, 30);
-        }
-        if (x >= 64 && x < 448 && y >= 432 && y < 464) return (40, 40, 40);
-        return (225, 225, 225);
-      });
-      final red = _fixture(
-        (x, y) => _square(x - 256) + _square(y - 256) <= _square(128)
-            ? (215, 30, 30)
-            : (240, 240, 240),
-      );
-      final blue = _fixture(
-        (x, y) => x >= 128 && x < 384 && y >= 128 && y < 384
-            ? (25, 65, 220)
-            : (240, 240, 240),
-      );
-      final stripes = _fixture(
+      final inputs = kleinOracleInputs();
+      final circle = inputs['circle-bar']!;
+      final red = inputs['red']!;
+      final blue = inputs['blue']!;
+      final stripes = kleinFixture(
         (x, _) => x ~/ 32 % 2 == 0 ? (30, 175, 45) : (240, 240, 240),
       );
-      final diamond = _fixture(
+      final diamond = kleinFixture(
         (x, y) => (x - 256).abs() + (y - 256).abs() <= 512 ~/ 3
             ? (235, 210, 30)
             : (30, 30, 40),
       );
-      for (final (name, pixels) in [
-        ('circle-bar', circle),
-        ('red', red),
-        ('blue', blue),
-      ]) {
-        await File('${scratch.path}/$name.rgb').writeAsBytes(pixels.pixels);
+      final nativeDirectory = vulkan
+          ? Directory(_required('LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR'))
+          : scratch;
+      for (final MapEntry(:key, :value) in inputs.entries) {
+        if (vulkan) {
+          expect(
+            await readRecipeRgb(nativeDirectory, key, _side),
+            value.pixels,
+            reason: key,
+          );
+        } else {
+          await File('${scratch.path}/$key.rgb').writeAsBytes(value.pixels);
+        }
       }
-      final oracle = '${scratch.path}/reference';
-      final compile = await Process.run('clang++', [
-        '-std=c++17',
-        '-O2',
-        '-Wall',
-        '-Wextra',
-        '-Werror',
-        'test/fixtures/image_flux2_klein_reference_native_reference.cpp',
-        '-I$bundle/include',
-        '$bundle/lib/libstable-diffusion.dylib',
-        '-Wl,-rpath,$bundle/lib',
-        '-o',
-        oracle,
-      ]);
-      expect(
-        compile.exitCode,
-        0,
-        reason: '${compile.stdout}\n${compile.stderr}',
+      if (!vulkan) {
+        final oracle = '${scratch.path}/reference';
+        final compile = await Process.run('clang++', [
+          '-std=c++17',
+          '-O2',
+          '-Wall',
+          '-Wextra',
+          '-Werror',
+          'test/fixtures/image_flux2_klein_reference_native_reference.cpp',
+          '-I$bundle/include',
+          '$bundle/lib/libstable-diffusion.dylib',
+          '-Wl,-rpath,$bundle/lib',
+          '-o',
+          oracle,
+        ]);
+        expect(
+          compile.exitCode,
+          0,
+          reason: '${compile.stdout}\n${compile.stderr}',
+        );
+        final native = await Process.run(oracle, [
+          model,
+          llm,
+          vae,
+          scratch.path,
+          kleinEditPrompt,
+          kleinOrderPrompt,
+        ]);
+        expect(
+          native.exitCode,
+          0,
+          reason: '${native.stdout}\n${native.stderr}',
+        );
+        print(native.stdout);
+      }
+
+      final oracleOne = await readRecipeRgb(
+        nativeDirectory,
+        'oracle-one',
+        _side,
       );
-      final native = await Process.run(oracle, [
-        model,
-        llm,
-        vae,
-        scratch.path,
-        _editPrompt,
-        _orderPrompt,
-      ]);
-      expect(native.exitCode, 0, reason: '${native.stdout}\n${native.stderr}');
-      print(native.stdout);
+      final oracleTwo = await readRecipeRgb(
+        nativeDirectory,
+        'oracle-two',
+        _side,
+      );
 
       Future<ImageGenerationEngine> load(
         String decoder,
-        ComputeDevice device,
-      ) => ImageGenerationEngine.load(
-        ImageGenerationModel(
-          ModelSource.path(model),
-          components: [
-            ImageModelComponent.auto(ModelSource.path(llm)),
-            ImageModelComponent.auto(ModelSource.path(decoder)),
-          ],
-        ),
-        params: ImageModelParams(device: device, threads: 2),
-      );
+        ComputeDevice device, {
+        bool? flashAttention,
+      }) => _load(model, llm, decoder, device, flashAttention: flashAttention);
 
-      final one = _edit(_editPrompt, [circle]);
+      Future<Uint8List> render(
+        ImageGenerationEngine engine,
+        String label,
+        ImageGenerationRequest request,
+      ) => _render(engine, label, request, output: output);
+
+      void compare(
+        Uint8List actual,
+        Uint8List oracle,
+        String label, {
+        List<Uint8List> unedited = const [],
+      }) {
+        if (!vulkan) {
+          expect(_mad(actual, oracle), 0, reason: label);
+          return;
+        }
+        final parity = expectVulkanRecipeParity(
+          actual: actual,
+          oracle: oracle,
+          side: _side,
+          label: label,
+          unedited: unedited,
+        );
+        _record('C RGB parity', {
+          'case': label,
+          'mae': parity.mae,
+          'worstTileMae': parity.worstTileMae,
+          'oracleSha256': sha256.convert(oracle).toString(),
+        });
+      }
+
+      final one = _edit(kleinEditPrompt, [circle]);
       final engine = await load(vae, ComputeDevice.gpu);
       late Uint8List edit;
+      late Uint8List plain;
+      late String? backendName;
       try {
         final caps = await engine.capabilities;
-        expect(caps.backendName, 'MTL0');
+        backendName = caps.backendName;
+        expect(caps.backendName, vulkan ? startsWith('Vulkan') : 'MTL0');
         expect(caps.modelVersion, 'Flux.2 klein');
         expect(caps.supportsReferenceImageEditing, isTrue);
         expect(caps.supportedReferenceEditingRecipes, {_recipe});
         _record('runtime', {
-          'dylibSha256': _runtimeSha,
-          'dartStagedDylibSha256': loadedRuntimeSha,
+          'stagedRuntimeSha256': loadedRuntimeSha,
           'backend': caps.backendName,
           'devices': caps.deviceNames,
           'model': caps.modelVersion,
         });
 
-        final plain = await _render(engine, 'plain', _plain);
-        edit = await _render(engine, 'one', one);
-        final oracleOne = await File(
-          '${scratch.path}/oracle-one.rgb',
-        ).readAsBytes();
-        expect(
-          _mad(edit, oracleOne),
-          0,
-          reason: 'Single-reference C RGB parity',
-        );
+        plain = await render(engine, 'plain', _plain);
+        edit = await render(engine, 'one', one);
+        compare(edit, oracleOne, 'one', unedited: [plain, circle.pixels]);
         final circleBlue = -_redMinusBlue(edit, 200, 312, 168, 280);
         final barMad = _mad(
           edit,
@@ -398,31 +402,33 @@ void main() {
         expect(barMad, lessThan(10));
         expect(grayMad, lessThan(10));
         expect(plainMad, greaterThan(40));
-        expect(_mad(edit, await _render(engine, 'repeat', one)), 0);
+        expect(_mad(edit, await render(engine, 'repeat', one)), 0);
 
-        final ab = await _render(
+        final ab = await render(
           engine,
           'two',
-          _edit(_orderPrompt, [red, blue]),
+          _edit(kleinOrderPrompt, [red, blue]),
         );
-        final oracleTwo = await File(
-          '${scratch.path}/oracle-two.rgb',
-        ).readAsBytes();
-        expect(_mad(ab, oracleTwo), 0, reason: 'Two-reference C RGB parity');
-        final ba = await _render(
+        compare(
+          ab,
+          oracleTwo,
+          'two',
+          unedited: [plain, red.pixels, blue.pixels],
+        );
+        final ba = await render(
           engine,
           'two reversed',
-          _edit(_orderPrompt, [blue, red]),
+          _edit(kleinOrderPrompt, [blue, red]),
         );
-        final a = await _render(
+        final a = await render(
           engine,
           'first only',
-          _edit(_orderPrompt, [red]),
+          _edit(kleinOrderPrompt, [red]),
         );
-        final b = await _render(
+        final b = await render(
           engine,
           'second only',
-          _edit(_orderPrompt, [blue]),
+          _edit(kleinOrderPrompt, [blue]),
         );
         final left = _redMinusBlue(ab, 0, 256, 128, 384);
         final right = -_redMinusBlue(ab, 256, 512, 128, 384);
@@ -446,9 +452,16 @@ void main() {
         expect(aMad, greaterThan(0));
         expect(bMad, greaterThan(0));
 
+        if (vulkan) {
+          await render(
+            engine,
+            'three',
+            _edit(kleinOrderPrompt, [red, blue, stripes]),
+          );
+        }
         const collage =
             'Combine the red circle, blue square, green stripes, and yellow diamond into one collage.';
-        await _render(
+        await render(
           engine,
           'four',
           _edit(collage, [circle, blue, stripes, diamond]),
@@ -460,13 +473,13 @@ void main() {
         );
         await _refuse(
           engine,
-          _edit(_editPrompt, [
+          _edit(kleinEditPrompt, [
             circle,
           ], recipe: ImageReferenceEditingRecipe.fluxKontext),
           'FLUX.1 Kontext',
         );
         expect(
-          _mad(plain, await _render(engine, 'plain after edits', _plain)),
+          _mad(plain, await render(engine, 'plain after edits', _plain)),
           0,
         );
 
@@ -486,7 +499,7 @@ void main() {
         expect(cancelledDuringSampling, isTrue);
         expect(completion.state, ImageGenerationCompletionState.cancelled);
         expect(completion.result, isNull);
-        expect(_mad(edit, await _render(engine, 'reuse after cancel', one)), 0);
+        expect(_mad(edit, await render(engine, 'reuse after cancel', one)), 0);
       } finally {
         await engine.dispose();
       }
@@ -500,9 +513,29 @@ void main() {
         expect((await reloaded.capabilities).supportedReferenceEditingRecipes, {
           _recipe,
         });
-        expect(_mad(edit, await _render(reloaded, 'reload', one)), 0);
+        expect(_mad(edit, await render(reloaded, 'reload', one)), 0);
       } finally {
         await reloaded.dispose();
+      }
+
+      if (vulkan) {
+        final control = await load(
+          vae,
+          ComputeDevice.gpu,
+          flashAttention: false,
+        );
+        try {
+          expect((await control.capabilities).backendName, backendName);
+          final regular = await render(control, 'one-flash-off', one);
+          compare(
+            regular,
+            oracleOne,
+            'one-flash-off',
+            unedited: [plain, circle.pixels],
+          );
+        } finally {
+          await control.dispose();
+        }
       }
 
       final cpu = await load(vae, ComputeDevice.cpu);
@@ -511,7 +544,7 @@ void main() {
         expect(caps.backendName, 'CPU');
         expect(caps.supportsReferenceImageEditing, isFalse);
         expect(caps.supportedReferenceEditingRecipes, isEmpty);
-        await _refuse(cpu, one, 'requires macOS arm64 Metal');
+        await _refuse(cpu, one, 'FLUX.2 klein 4B reference editing requires');
       } finally {
         await cpu.dispose();
       }
@@ -532,10 +565,38 @@ void main() {
       );
       _record('refusals', {
         'cpu': true,
-        'decoderOnly': await _digest(decoder),
+        'decoderOnly': await fileSha256(decoder),
         'kontext': true,
         'five': true,
       });
     },
   );
+
+  test('FLUX.2 klein 1024 Vulkan timing', () async {
+    expect(Abi.current(), Abi.linuxX64);
+    expect(
+      Platform.environment['LLAMADART_FLUX2_KLEIN_REFERENCE_DEVICE'],
+      'vulkan',
+    );
+    final runtime = await verifyImageRecipeRuntime(vulkan: true);
+    final (model, llm, vae) = await _weights();
+    final engine = await _load(model, llm, vae, ComputeDevice.gpu);
+    addTearDown(engine.dispose);
+    final caps = await engine.capabilities;
+    expect(caps.backendName, startsWith('Vulkan'));
+    _record('1024 runtime', {
+      'backend': caps.backendName,
+      'stagedRuntimeSha256': runtime,
+    });
+    final output = await Directory(
+      _required('LLAMADART_IMAGE_OUTPUT_DIR'),
+    ).create(recursive: true);
+    await _render(
+      engine,
+      '1024 one reference',
+      _edit(kleinEditPrompt, [kleinLargeCircleBar()]),
+      side: 1024,
+      output: output,
+    );
+  }, skip: Platform.environment['LLAMADART_FLUX2_KLEIN_TIMING_1024'] != '1');
 }

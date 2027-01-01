@@ -198,6 +198,32 @@ void main() {
     }
   });
 
+  test('Vulkan attention cuts need the release floor and both exports', () {
+    for (final (tag, supported) in [
+      ('v0.5.0-7', false),
+      ('v0.5.0-8', true),
+      ('v0.5.0-10', true),
+    ]) {
+      for (final missing in [
+        null,
+        'sd_dart_gpu_device_lost',
+        ..._graphSplitSymbols,
+      ]) {
+        final calls = resolveFakeStableDiffusionExports(
+          (name) => name == missing
+              ? throw ArgumentError.value(name)
+              : Pointer.fromAddress(0x1000),
+          releaseTag: tag,
+        )!;
+        expect(
+          calls.supportsVulkanAttentionSplitV1,
+          supported && missing == null,
+          reason: '$tag / $missing',
+        );
+      }
+    }
+  });
+
   test('AYS needs the owner release floor and every preview export', () {
     for (final (tag, supported) in [
       ('v0.5.0', false),

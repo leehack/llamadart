@@ -537,7 +537,8 @@ for SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD, PixArt-Σ,
 ERNIE-Image-Turbo and Nucleus-Image.
 The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
 qualifies text-to-image on macOS arm64 Metal. The distilled 4B variant also
-has [reference editing evidence](./image-generation-advanced#reference-image-editing).
+supports [reference editing](./image-generation-advanced#reference-image-editing)
+on macOS arm64 Metal and Linux or Windows x64 Vulkan.
 Nucleus-Image supports text-to-image only and needs a matching full VAE.
 [Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
 uses a T5-XXL encoder and the FLUX.1 VAE on macOS arm64 Metal. Start at
@@ -547,8 +548,10 @@ schedule. Use dimensions in multiples of 8.
 uses a T5-XXL encoder and its own VAE on macOS arm64 Metal. Use 1024×1024,
 20 steps and guidance 4.5, in multiples of 16.
 [ERNIE-Image-Turbo Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
-uses Ministral-3-3B Q4_K_M and the FLUX.2 VAE on macOS arm64 Metal.
-Use 8 steps, guidance 1.0 and dimensions in multiples of 16.
+uses Ministral-3-3B Q4_K_M and the FLUX.2 VAE. The 512×512 and 1024×1024
+runs passed on macOS arm64 Metal, Linux x64 NVIDIA L4 Vulkan and Windows
+x64 NVIDIA RTX 2080 Vulkan. The 8 GB RTX 2080 needed nearly all available
+VRAM. Use 8 steps, guidance 1.0 and dimensions in multiples of 16.
 Qwen Image 2.1 Turbo Q8_0 uses an eight-step custom sigma schedule, a
 4096-wide text encoder and a 64-channel decoder. Use dimensions in multiples
 of 32. The recipe was measured on macOS arm64 Metal and on Linux x64 Vulkan

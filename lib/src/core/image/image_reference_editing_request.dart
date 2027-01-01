@@ -22,7 +22,9 @@ enum ImageReferenceEditingRecipe {
   /// The split model uses Qwen3-4B and needs no vision encoder.
   ///
   /// The distilled 4B model was qualified with four steps and guidance 1
-  /// on macOS arm64 Metal. The Base 4B model has the same header layout.
+  /// on macOS arm64 Metal. The GPU recipe also admits Linux and Windows x64
+  /// Vulkan with stable-diffusion-native v0.5.0-8 or later. The Base 4B model
+  /// has the same header layout.
   flux2Klein;
 
   /// Maximum number of references in a request using this recipe.
@@ -107,9 +109,10 @@ String _unsupportedImageReferenceEditingRecipe(
   final family = modelVersion.isEmpty ? 'no detected family' : modelVersion;
   return switch (recipe) {
     ImageReferenceEditingRecipe.flux2Klein =>
-      'FLUX.2 klein 4B reference editing requires macOS arm64 Metal and '
-          'stable-diffusion.cpp da52b0f (qualified with stable-diffusion-native '
-          'v0.5.0-7). Load the split FLUX.2 klein 4B transformer, Qwen3-4B '
+      'FLUX.2 klein 4B reference editing requires macOS arm64 Metal '
+          '(qualified on stable-diffusion-native v0.5.0-7) or Linux and Windows x64 '
+          'Vulkan (v0.5.0-8 or later), with stable-diffusion.cpp da52b0f. '
+          'Load the split FLUX.2 klein 4B transformer, Qwen3-4B '
           'text encoder and standard FLUX.2 VAE in Safetensors format, all on '
           'GPU. This model ($family), runtime or device recipe is not '
           'qualified for reference editing.',

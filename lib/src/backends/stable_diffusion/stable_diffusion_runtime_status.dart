@@ -27,6 +27,9 @@ const stableDiffusionSdxlDiffusersRelease = 'v0.5.0-3';
 /// First owner release that loads unsharded Diffusers fp16 variants.
 const stableDiffusionDiffusersFp16Release = 'v0.5.0-4';
 
+/// First owner release with Vulkan cuts for both attention kernels.
+const stableDiffusionVulkanAttentionSplitRelease = 'v0.5.0-8';
+
 /// Whether the owner release carries the Apple Metal disk-streaming fallback.
 bool stableDiffusionMayStreamWeightsFromDisk(String releaseTag) =>
     stableDiffusionReleaseAtLeast(releaseTag, 'v0.5.0-1');
@@ -175,6 +178,9 @@ final class StableDiffusionRuntimeStatus {
   /// Loads local Diffusers fp16 variants when canonical weights are absent.
   final bool supportsDiffusersFp16V1;
 
+  /// Vulkan attention submission cuts and device-loss containment.
+  final bool supportsVulkanAttentionSplitV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -192,6 +198,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsUpscalerV1 = false,
     this.supportsSdxlDiffusersV1 = false,
     this.supportsDiffusersFp16V1 = false,
+    this.supportsVulkanAttentionSplitV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -212,7 +219,8 @@ final class StableDiffusionRuntimeStatus {
       supportsAysSchedulerGuardV1 = false,
       supportsUpscalerV1 = false,
       supportsSdxlDiffusersV1 = false,
-      supportsDiffusersFp16V1 = false;
+      supportsDiffusersFp16V1 = false,
+      supportsVulkanAttentionSplitV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

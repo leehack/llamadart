@@ -525,7 +525,12 @@ stable-diffusion-native `v0.5.0-7`. Dart matched the direct C++ RGB at
 512×512 and 1024×1024. The 512×512 PNG matched on repeat, after
 cancellation at step 1, and after reload. An incompatible text encoder
 was refused before loading, and a 520×512 request was refused before
-sampling. Base, CPU, other platforms and Web remain unqualified.
+sampling. Both sizes also matched C++ RGB exactly on Linux x64 NVIDIA L4
+and Windows x64 RTX 2080 Vulkan with v0.5.0-8. The 8 GB RTX 2080 needed
+nearly all available VRAM and peaked at 7,633 MiB total. Its 1024×1024
+render fit, so the OOM recovery path was untested. Both Vulkan runs
+skipped the optional wrong-VAE and wrong-TAESD probes because those files
+were unavailable. Base, CPU and Web remain unqualified.
 See [the weights and run procedure](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
 
 ### Nucleus-Image text-to-image

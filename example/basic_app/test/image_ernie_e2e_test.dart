@@ -1,6 +1,6 @@
 @TestOn('vm')
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 20))
+@Timeout(Duration(minutes: 40))
 library;
 
 import 'dart:convert';
@@ -9,11 +9,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 // ignore: implementation_imports
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:test/test.dart';
+
+import 'fixtures/image_recipe_parity.dart';
 
 const _fox =
     'a red fox sitting in autumn leaves, sunlit forest, sharp photograph';
@@ -37,46 +38,16 @@ const _wrongVaeSha =
     'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38';
 const _wrongTaesdSha =
     'db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549';
-const _runtimePayloadSha =
-    '4b26d88984e970a24ba03d3a2e1f340aa9a9172dde6ed2533b65997e01488270';
 const _foxRgbSha =
     '3d65c0ab2584583148cbe93e716ea664854264b244643456e873f4ed0abbbc1e';
 const _catRgbSha =
     '8c8c90893b5e7e002c739307dca612752a732cd73e27aab8192758a0026749bf';
 
-final class _DlInfo extends Struct {
-  external Pointer<Utf8> filename;
-  external Pointer<Void> base;
-  external Pointer<Utf8> symbol;
-  external Pointer<Void> address;
-}
-
-String _loadedRuntime() {
-  final dladdr = DynamicLibrary.process()
-      .lookupFunction<
-        Int32 Function(Pointer<Void>, Pointer<_DlInfo>),
-        int Function(Pointer<Void>, Pointer<_DlInfo>)
-      >('dladdr');
-  return using((arena) {
-    final info = arena<_DlInfo>();
-    final symbol = StableDiffusionCalls.symbolAddress(
-      'sd_dart_generate_image_v2',
-    );
-    if (dladdr(symbol.cast(), info) == 0 || info.ref.filename == nullptr) {
-      throw StateError('Cannot identify the loaded stable_diffusion library.');
-    }
-    return info.ref.filename.toDartString();
-  });
-}
-
-Future<String> _digest(String path, [int start = 0, int? end]) async =>
-    (await sha256.bind(File(path).openRead(start, end)).single).toString();
-
 Future<String> _verifiedFile(String variable, String sha) async {
   final path = Platform.environment[variable];
   expect(path, isNotNull, reason: 'Set $variable to the pinned local file.');
   expect(
-    await _digest(path!),
+    await fileSha256(path!),
     sha,
     reason: 'Use the pinned bytes for $variable.',
   );
@@ -90,17 +61,24 @@ void _record(String event, Map<String, Object?> fields) {
 TypeMatcher<T> _message<T extends LlamaException>(String fragment) =>
     isA<T>().having((error) => error.message, 'message', contains(fragment));
 
-Future<ImageGenerationEngine> _load(String main, List<String> companions) =>
-    ImageGenerationEngine.load(
-      ImageGenerationModel(
-        ModelSource.path(main),
-        components: [
-          for (final path in companions)
-            ImageModelComponent.auto(ModelSource.path(path)),
-        ],
-      ),
-      params: const ImageModelParams(device: ComputeDevice.gpu, threads: 2),
-    );
+Future<ImageGenerationEngine> _load(
+  String main,
+  List<String> companions, {
+  bool? flashAttention,
+}) => ImageGenerationEngine.load(
+  ImageGenerationModel(
+    ModelSource.path(main),
+    components: [
+      for (final path in companions)
+        ImageModelComponent.auto(ModelSource.path(path)),
+    ],
+  ),
+  params: ImageModelParams(
+    device: ComputeDevice.gpu,
+    threads: 2,
+    flashAttention: flashAttention,
+  ),
+);
 
 Future<void> _refuseLoad(
   String transformer,
@@ -175,9 +153,16 @@ Future<void> _checkUnsupportedRequests(
 
 void main() {
   final env = Platform.environment;
-  test('ERNIE-Image-Turbo Q4_K_M qualifies on macOS arm64 Metal', () async {
-    expect(Abi.current(), Abi.macosArm64);
-    expect(env['LLAMADART_ERNIE_DEVICE'], 'gpu');
+  test('ERNIE-Image-Turbo Q4_K_M matches the native reference', () async {
+    final device = env['LLAMADART_ERNIE_DEVICE'];
+    final vulkan = device == 'vulkan';
+    expect(device, isIn(['gpu', 'metal', 'vulkan']));
+    expect(
+      Abi.current(),
+      isIn(vulkan ? [Abi.linuxX64, Abi.windowsX64] : [Abi.macosArm64]),
+    );
+    final expectLargeOom = env['LLAMADART_ERNIE_SKIP_1024'] == '1';
+    if (expectLargeOom) expect(vulkan, isTrue);
     final transformer = await _verifiedFile(
       'LLAMADART_ERNIE_DIFFUSION',
       _transformerSha,
@@ -189,11 +174,27 @@ void main() {
     expect(output, isNotNull);
     final directory = Directory(output!)..createSync(recursive: true);
 
-    // The SDK rewrites the Mach-O install name and signs its copy. The
-    // pinned sections and link data lie between the load commands and signature.
-    final runtime = _loadedRuntime();
-    expect(await _digest(runtime, 4096, 76564800), _runtimePayloadSha);
-    final runtimeSha = await _digest(runtime);
+    final nativeMessages = <String>[];
+    if (expectLargeOom) {
+      await LlamaLogging.configure(
+        level: LlamaLogLevel.warn,
+        handler: (record) => nativeMessages.add(record.message),
+      );
+      addTearDown(LlamaLogging.configure);
+    }
+
+    final runtimeSha = await verifyImageRecipeRuntime(vulkan: vulkan);
+    Uint8List? oracleFox;
+    Uint8List? oracleCat;
+    if (vulkan) {
+      final path = env['LLAMADART_ERNIE_NATIVE_DIR'];
+      expect(path, isNotNull, reason: 'Set LLAMADART_ERNIE_NATIVE_DIR.');
+      final native = Directory(path!);
+      oracleFox = await readRecipeRgb(native, 'oracle-fox', 512);
+      if (!expectLargeOom) {
+        oracleCat = await readRecipeRgb(native, 'oracle-cat', 1024);
+      }
+    }
 
     await _refuseLoad(
       transformer,
@@ -248,7 +249,7 @@ void main() {
       ImageModelRole.vae: vae,
     });
     expect(caps.modelVersion, 'Ernie Image');
-    expect(caps.backendName, 'MTL0');
+    expect(caps.backendName, vulkan ? startsWith('Vulkan') : 'MTL0');
     expect(caps.isSupported, isTrue);
     expect(caps.supportsCancellation, isTrue);
     expect(caps.supportsImageEditing, isFalse);
@@ -290,7 +291,6 @@ void main() {
       ImageGenerationEngine current,
       String label,
       ImageGenerationRequest request,
-      String reference,
     ) async {
       final result = await current.generateImage(request);
       final image = result.images.single;
@@ -312,18 +312,68 @@ void main() {
         'rgbSha256': rgbSha,
         'maxRssBytes': ProcessInfo.maxRss,
       });
-      expect(rgbSha, reference, reason: 'Direct C++ RGB for $label');
       return (image, png);
     }
 
-    final (image, firstPng) = await render(engine, 'fox', primary, _foxRgbSha);
-    await render(engine, 'cat-sign', large, _catRgbSha);
-    final (_, repeatPng) = await render(
-      engine,
-      'fox-repeat',
-      primary,
-      _foxRgbSha,
-    );
+    void compare(
+      GeneratedImage image,
+      Uint8List? oracle,
+      String metalSha,
+      String label,
+    ) {
+      if (!vulkan) {
+        expect(sha256.convert(image.pixels).toString(), metalSha);
+        return;
+      }
+      final parity = expectVulkanRecipeParity(
+        actual: image.pixels,
+        oracle: oracle!,
+        side: image.width,
+        label: label,
+      );
+      _record('C RGB parity', {
+        'case': label,
+        'mae': parity.mae,
+        'worstTileMae': parity.worstTileMae,
+        'oracleSha256': sha256.convert(oracle).toString(),
+      });
+    }
+
+    final (image, firstPng) = await render(engine, 'fox', primary);
+    compare(image, oracleFox, _foxRgbSha, 'fox');
+    if (expectLargeOom) {
+      final gpus = readStableDiffusionGpuMemory(logLevel: LlamaLogLevel.warn);
+      final gpu = gpus?.firstWhere(
+        (gpu) => gpu.name.split(' ').first == caps.backendName,
+      );
+      expect(
+        gpu?.totalBytes,
+        inInclusiveRange(1, 8 << 30),
+        reason: 'The 512-only qualification requires a GPU with at most 8 GiB.',
+      );
+      nativeMessages.clear();
+      LlamaInferenceException? failure;
+      try {
+        await engine.generateImage(large);
+      } on LlamaInferenceException catch (error) {
+        failure = error;
+      }
+      final oomEvidence = vulkanRecipeOomEvidence(failure, nativeMessages);
+      expect(
+        oomEvidence,
+        isNotNull,
+        reason: 'Expected a 1024×1024 OOM. Dart reported: $failure',
+      );
+      _record('1024 OOM', {
+        'type': failure.runtimeType.toString(),
+        'evidence': oomEvidence,
+        'gpuBytes': gpu!.totalBytes,
+      });
+    } else {
+      final (cat, _) = await render(engine, 'cat-sign', large);
+      compare(cat, oracleCat, _catRgbSha, 'cat-sign');
+    }
+    final (_, repeatPng) = await render(engine, 'fox-repeat', primary);
     expect(repeatPng, firstPng);
 
     await expectLater(
@@ -356,12 +406,7 @@ void main() {
       'step': cancelledAtStep,
       'elapsedMs': cancel.elapsedMilliseconds,
     });
-    final (_, reusedPng) = await render(
-      engine,
-      'fox-after-cancel',
-      primary,
-      _foxRgbSha,
-    );
+    final (_, reusedPng) = await render(engine, 'fox-after-cancel', primary);
     expect(reusedPng, firstPng);
     await engine.dispose();
 
@@ -369,15 +414,23 @@ void main() {
     final reloaded = await _load(transformer, [ministral, vae]);
     _record('reload', {'loadMs': watch.elapsedMilliseconds});
     try {
-      final (_, reloadedPng) = await render(
-        reloaded,
-        'fox-reloaded',
-        primary,
-        _foxRgbSha,
-      );
+      final (_, reloadedPng) = await render(reloaded, 'fox-reloaded', primary);
       expect(reloadedPng, firstPng);
     } finally {
       await reloaded.dispose();
+    }
+    if (vulkan) {
+      final control = await _load(transformer, [
+        ministral,
+        vae,
+      ], flashAttention: false);
+      try {
+        expect((await control.capabilities).backendName, caps.backendName);
+        final (image, _) = await render(control, 'fox-flash-off', primary);
+        compare(image, oracleFox, _foxRgbSha, 'fox-flash-off');
+      } finally {
+        await control.dispose();
+      }
     }
     _record('completed', {'maxRssBytes': ProcessInfo.maxRss});
   });

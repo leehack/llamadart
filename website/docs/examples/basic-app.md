@@ -137,7 +137,7 @@ qualified on macOS only.
 | FLUX.2 klein 4B and Base 4B | `flux-2-klein-4b-Q4_0.gguf` or `flux-2-klein-base-4b-Q4_0.gguf` (`diffusionModel`), `Qwen3-4B-Q4_K_M.gguf` (`llm`), `flux2-vae.safetensors` (`vae`) | Text-to-image on macOS arm64 Metal at 512×512. Distilled uses 4 steps and guidance 1.0. Base uses 20 steps and guidance 4.0. Leave sampler and scheduler unset for Euler and the FLUX.2 schedule. [Qualification recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md) |
 | Chroma1-HD | `Chroma1-HD-Q4_K_M.gguf` (`diffusionModel`), `t5-v1_1-xxl-encoder-Q4_K_M.gguf` (`t5xxl`), FLUX.1 `ae.safetensors` (`vae`) | macOS arm64 Metal text-to-image. 512×512, 20 steps, guidance 4.0, default Euler and Flux schedule. |
 | PixArt-Σ XL-2 1024-MS | `transformer/diffusion_pytorch_model.safetensors` (`diffusionModel`), `t5-v1_1-xxl-encoder-Q4_K_M.gguf` (`t5xxl`), `vae/diffusion_pytorch_model.safetensors` (`vae`) | macOS arm64 Metal text-to-image. 1024×1024, 20 steps, guidance 4.5, default Euler and discrete schedule. Multiples of 16. |
-| ERNIE-Image-Turbo Q4_K_M | `ernie-image-turbo-Q4_K_M.gguf` (`diffusionModel`), `Ministral-3-3B-Instruct-2512-Q4_K_M.gguf` (`llm`), `flux2-vae.safetensors` (`vae`) | macOS arm64 Metal text-to-image. 512×512 or 1024×1024, 8 steps, guidance 1.0, native defaults. Multiples of 16. |
+| ERNIE-Image-Turbo Q4_K_M | `ernie-image-turbo-Q4_K_M.gguf` (`diffusionModel`), `Ministral-3-3B-Instruct-2512-Q4_K_M.gguf` (`llm`), `flux2-vae.safetensors` (`vae`) | Text-to-image on macOS arm64 Metal, Linux x64 NVIDIA L4 Vulkan and Windows x64 RTX 2080 Vulkan. 512×512 or 1024×1024, 8 steps, guidance 1.0, native defaults. Multiples of 16. |
 | Nucleus-Image | `Nucleus-Image-Q5_1.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_vae.safetensors` (`vae`) | Text-to-image only. Guidance 4.5. Metal 768x768 at 24 steps, CPU 512x512 at 8 steps. Peak RSS was 16.78 GiB on Metal and 16.51 GiB on CPU. The CPU memory check estimates 21.4 GiB and refuses a 16 GB Mac. |
 | Qwen Image 2.1 Turbo | `Qwen-Image-2.1-Turbo-Q8_0.gguf` (`checkpoint` with automatic roles), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_2.1_vae_bf16.safetensors` (`vae`) | Text-to-image only. Euler, guidance 1, eight explicit sigma steps and sizes in multiples of 32. Measured on macOS arm64 Metal, Linux x64 Vulkan (NVIDIA L4) and once at 512×512 on CPU. [Recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md). |
 
@@ -150,8 +150,11 @@ PixArt-α 512 does not work, and the other checkpoints are unqualified. See the
 [PixArt-Σ recipe](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
 
 The [ERNIE-Image-Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
-covers the three listed files on macOS arm64 Metal. Base, CPU and Web remain
-unqualified.
+passed at both sizes on the listed Metal and Vulkan hosts. The 8 GB RTX
+2080 needed nearly all available VRAM. Base, CPU and Web remain
+unqualified. Use
+`bin/image_reference_editing.dart` for distilled FLUX.2 klein reference
+edits on Metal or Linux and Windows x64 Vulkan (v0.5.0-8 or later).
 
 Q5_1 is qualified for Nucleus-Image. The available Q8_0 GGUF and FP8
 safetensors weights remain unqualified. See the exact pinned revisions and

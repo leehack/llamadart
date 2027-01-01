@@ -1152,11 +1152,17 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_PIXART_VAE='));
   });
 
-  test('ERNIE-Image matrix matches the Turbo Metal scenario', () {
+  test('ERNIE-Image matrix matches the Metal and Vulkan scenarios', () {
     final row = testMatrixRows.singleWhere((row) => row.id == 'image-ernie');
     expect(row.tier, 'targeted');
     expect(row.mode, 'local-only');
-    expect(row.covers, contains('macOS arm64 Metal'));
+    expect(
+      row.covers,
+      allOf(
+        contains('macOS arm64 Metal'),
+        contains('Linux/Windows x64 Vulkan'),
+      ),
+    );
     expect(row.covers, contains('512×512 and 1024×1024'));
     final scenario = buildLocalE2eScenarios().singleWhere(
       (s) => s.name == row.id,
@@ -1164,7 +1170,8 @@ with TemporaryDirectory() as directory:
     expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
     expect(scenario.requiresDevice, isFalse);
     expect(row.command, contains('--scenario image-ernie --model-path'));
-    expect(row.command, contains('LLAMADART_ERNIE_DEVICE=gpu'));
+    expect(row.command, contains('--backend metal'));
+    expect(row.useWhen, contains('LLAMADART_ERNIE_NATIVE_DIR'));
     expect(row.command, contains('LLAMADART_ERNIE_LLM='));
     expect(row.command, contains('LLAMADART_ERNIE_VAE='));
     expect(row.command, contains('LLAMADART_ERNIE_WRONG_LLM='));
@@ -1217,24 +1224,35 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_FLUX2_KLEIN_BASE='));
     expect(row.command, contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM='));
   });
-  test('FLUX.2 klein reference matrix identifies Metal and RGB parity', () {
-    final row = testMatrixRows.singleWhere(
-      (r) => r.id == 'image-flux2-klein-reference-editing',
-    );
-    expect(row.tier, 'targeted');
-    expect(row.mode, 'local-only');
-    expect(
-      row.covers,
-      allOf(contains('macOS arm64 Metal'), contains('RGB parity')),
-    );
-    final scenario = buildLocalE2eScenarios().singleWhere(
-      (s) => s.name == row.id,
-    );
-    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
-    expect(scenario.requiresDevice, isFalse);
-    expect(row.command, contains('--scenario ${row.id}'));
-    expect(row.command, contains('LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE='));
-  });
+  test(
+    'FLUX.2 klein reference matrix identifies both backends and RGB parity',
+    () {
+      final row = testMatrixRows.singleWhere(
+        (r) => r.id == 'image-flux2-klein-reference-editing',
+      );
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(
+        row.covers,
+        allOf(
+          contains('macOS arm64 Metal'),
+          contains('Linux/Windows x64 Vulkan'),
+          contains('RGB parity'),
+        ),
+      );
+      final scenario = buildLocalE2eScenarios().singleWhere(
+        (s) => s.name == row.id,
+      );
+      expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+      expect(scenario.requiresDevice, isFalse);
+      expect(row.command, contains('--scenario ${row.id}'));
+      expect(row.command, contains('LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE='));
+      expect(
+        row.useWhen,
+        contains('LLAMADART_FLUX2_KLEIN_REFERENCE_NATIVE_DIR'),
+      );
+    },
+  );
   test('reference-editing matrix identifies the v0.4.0 Metal refusal', () {
     final row = testMatrixRows.singleWhere(
       (r) => r.id == 'image-reference-editing',
