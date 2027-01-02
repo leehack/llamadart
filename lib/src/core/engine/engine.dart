@@ -630,6 +630,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// While a call runs, another [setModel] and [unloadModel] throw
   /// [LlamaStateException]; stop it with [download]'s cancel token.
   /// [dispose] stops package-managed downloads and streamed GGUF transfers.
+  /// On a file backend, cancellation or disposal during model loading skips
+  /// context creation once the model load returns.
   ///
   /// Throws:
   /// - [LlamaArgumentException] for an invalid [params], and when [download]
@@ -787,17 +789,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ) async {
     _ensureNotReady();
     LlamaLogger.instance.info('Loading model from a file descriptor');
+    var checkingLoadState = false;
     try {
       await backend.setLogLevel(LlamaLogging.nativeLevel);
       _cachedModelMetadata = null;
       _modelHandle = await (backend as BackendFileDescriptorModelLoad)
           .modelLoadFromFileDescriptor(fileDescriptor, modelParams, size: size);
+      checkingLoadState = true;
+      _throwIfDisposedDuringLoad();
+      checkingLoadState = false;
       _contextHandle = await backend.contextCreate(_modelHandle!, modelParams);
       _modelChatTemplate = modelParams.chatTemplate;
       _isReady = true;
       LlamaLogger.instance.info('Model loaded from a file descriptor');
     } catch (e, stackTrace) {
       await _cleanupFailedLoadState();
+      if (checkingLoadState) rethrow;
       LlamaLogger.instance.error(
         'Failed to load a model from a file descriptor',
         e,
@@ -898,6 +905,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           location,
           modelParams: resolvedParams,
           format: source.format,
+          throwIfCancelled: throwIfCancelled,
           ggufDecision: ggufDecision,
         );
       }
@@ -1229,6 +1237,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     String path, {
     ModelParams modelParams = const ModelParams(),
     ModelFormat? format,
+    void Function()? throwIfCancelled,
     bool ggufDecision = false,
   }) async {
     _ensureNotReady();
@@ -1253,6 +1262,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     );
 
     final redactedPath = _redactedSource(path);
+    var checkingLoadState = false;
     try {
       await backend.setLogLevel(LlamaLogging.nativeLevel);
       _completionModel = _modelNameForSource(path);
@@ -1263,6 +1273,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         format,
         fromUrl: false,
       );
+      checkingLoadState = true;
+      _throwIfDisposedDuringLoad();
+      throwIfCancelled?.call();
+      checkingLoadState = false;
       final candidate = backend;
       _contextHandle = ggufDecision && candidate is BackendDecisionPoolSpans
           ? await (candidate as BackendDecisionPoolSpans)
@@ -1274,6 +1288,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       LlamaLogger.instance.info(_modelLoadedMessage(modelName, redactedPath));
     } catch (e, stackTrace) {
       await _cleanupFailedLoadState();
+      if (checkingLoadState) rethrow;
       LlamaLogger.instance.error(
         'Failed to load model $modelName from $redactedPath',
         _redactedErrorDetails(e, path),

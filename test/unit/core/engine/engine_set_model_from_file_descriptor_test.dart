@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:llamadart/backend.dart';
@@ -15,6 +16,8 @@ final class _DescriptorBackend extends MockLlamaBackend
 
   final List<({int fd, int? size, ModelParams params})> loads = [];
   Object? failure;
+  final loadStarted = Completer<void>();
+  Future<void>? loadDelay;
 
   @override
   Future<int> modelLoadFromFileDescriptor(
@@ -24,6 +27,8 @@ final class _DescriptorBackend extends MockLlamaBackend
   }) async {
     loads.add((fd: fileDescriptor, size: size, params: params));
     if (failure case final error?) throw error;
+    if (!loadStarted.isCompleted) loadStarted.complete();
+    await loadDelay;
     return 7;
   }
 }
@@ -97,6 +102,43 @@ void main() {
     expect(backend.modelFreeCalls, 1);
     expect(backend.loads, hasLength(1));
     expect(engine.isReady, isTrue);
+  });
+
+  test('dispose during descriptor loading skips context creation without '
+      'logging an error', () async {
+    final errors = <LlamaLogRecord>[];
+    addTearDown(LlamaLogging.configure);
+    await LlamaLogging.configure(
+      level: LlamaLogLevel.error,
+      handler: errors.add,
+    );
+    final loadGate = Completer<void>();
+    backend.loadDelay = loadGate.future;
+
+    final loading = engine.setModelFromFileDescriptor(5);
+    await backend.loadStarted.future;
+    final dispose = engine.dispose();
+    loadGate.complete();
+
+    await expectLater(
+      loading,
+      throwsA(
+        isA<LlamaStateException>().having(
+          (error) => error.message,
+          'message',
+          contains('disposed while loading'),
+        ),
+      ),
+    );
+    await dispose;
+
+    expect(backend.contextCreateCalls, 0);
+    expect(backend.contextFreeCalls, 0);
+    expect(backend.modelFreeCalls, 1);
+    expect(backend.disposeCalls, 1);
+    expect(engine.isReady, isFalse);
+    expect(engine.modelHandle, isNull);
+    expect(errors.map((record) => record.message), isEmpty);
   });
 
   test('forwards ComputeDevice.npu to a descriptor backend that accepts '

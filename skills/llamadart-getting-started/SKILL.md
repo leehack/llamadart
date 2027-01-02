@@ -180,13 +180,13 @@ interface does not establish backend/model support; read `await engine.capabilit
   and `gpuMemoryFit` stay path-based. The Android Qwen3.5-0.8B CPU-projector
   workaround matches the GGUF's `general.name`, `general.basename` and
   `general.size_label` instead of a file name.
-- `setModel` replaces the loaded model; do not call `unloadModel()` first.
-  `unloadModel()` only frees the model without loading another. Neither
-  queues: while a `setModel` runs, another `setModel` or an `unloadModel`
-  throws `LlamaStateException`. Serialize model switches in app code, or stop
-  the running load with `ModelLoadOptions.cancelToken` for package-managed
-  downloads and streamed Web GGUF loads. Await `LlamaStateException` from
-  the cancelled load before trying again.
+- Call `setModel` alone to replace the model. `unloadModel()` only frees it.
+  While `setModel` runs, another `setModel` or `unloadModel` throws
+  `LlamaStateException`. Serialize switches, or stop the load with
+  `ModelLoadOptions.cancelToken` for package-managed downloads or streamed Web
+  GGUF loads. On file backends, cancellation or disposal skips context
+  creation when the model load returns. Await `LlamaStateException` from
+  the cancelled load before retrying.
 - Check `engine.isReady` before inference. Log `engine.getBackendName()` in
   diagnostics so reports name the runtime actually used.
   Native llama.cpp with `device: ComputeDevice.auto`,
