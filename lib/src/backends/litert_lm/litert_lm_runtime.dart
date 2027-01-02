@@ -39,8 +39,8 @@ export 'litert_lm_native_settlement.dart';
 part 'litert_lm_embedding_native.dart';
 part 'litert_lm_runtime_facade.dart';
 
-const _litertLmReleaseTag = 'v0.21.0-4';
-const _litertLmVersion = '0.21.0-4';
+const _litertLmReleaseTag = 'v0.21.0-5';
+const _litertLmVersion = '0.21.0-5';
 const _litertLmLibDirEnv = 'LLAMADART_LITERT_LM_LIB_DIR';
 const _liteRtLmIosNativeAsset = 'package:llamadart/litert_lm_LiteRtLm';
 const _processLibraryCandidate = '<process>';
@@ -125,7 +125,32 @@ int Function(Pointer<Void> callbackData)? liteRtLmFinishReasonReader(
 /// A [StateError], as before, so callers matching on it keep working.
 class LiteRtLmEngineCreateError extends StateError {
   /// Creates the error with the diagnostic [message].
-  LiteRtLmEngineCreateError(super.message);
+  LiteRtLmEngineCreateError(super.message, {this.nativeError});
+
+  // ML Drift reports allocation, buffer, and texture limits separately.
+  static final _gpuResourceLimit = RegExp(
+    r'^LiteRT-LM reported RESOURCE_EXHAUSTED \(8\): (?:'
+    r'Buffer with size - [0-9]+ bytes can not be created\. '
+    r'Max buffer size for this GPU - [0-9]+ bytes\.|'
+    r'Requested allocation size - [0-9]+ bytes\. '
+    r'Max allocation size for this GPU - [0-9]+ bytes\.|'
+    r'Intermediate tensor -?[0-9]+ requires [0-9]+ bytes, '
+    r"which exceeds the device's max buffer size of [0-9]+ bytes\.|"
+    r'Image buffer with width - [0-9]+ can not be created\. '
+    r'Max image buffer width for this GPU - [0-9]+\.|'
+    r'(?<texture>Image3D|Image2DArray|Image2D) with '
+    r'(?<dimension>width|height|depth|layers) - [0-9]+ can not be created\. '
+    r'Max \k<texture> \k<dimension> for this GPU - [0-9]+\.|'
+    r'Image2D with channels - [0-9]+ can not be created\.|'
+    r"Image2D doesn't support this pixel layout\.)",
+  );
+
+  /// The runtime's own diagnostic before Dart appends backend advice.
+  final String? nativeError;
+
+  /// Whether the runtime reported a specific GPU resource limit.
+  bool get isGpuResourceLimit =>
+      nativeError != null && _gpuResourceLimit.hasMatch(nativeError!);
 }
 
 /// Throws [LiteRtLmEngineCreateError] when `litert_lm_engine_create` returned
@@ -146,6 +171,7 @@ void liteRtLmCheckEngineCreated(
         modelPath: modelPath,
         nativeError: nativeError,
       ),
+      nativeError: nativeError,
     );
   }
 }

@@ -209,14 +209,14 @@ void main() {
 
   test('LiteRT-LM pins match the published owner manifest and assets', () {
     final manifestBytes = File(
-      'test/fixtures/native/litert_lm_v0_21_0_4_manifest.json',
+      'test/fixtures/native/litert_lm_v0_21_0_5_manifest.json',
     ).readAsBytesSync();
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     final release =
         jsonDecode(
               File(
-                'tool/native/fixtures/litert_lm_v0210_4_owner_release.json',
+                'tool/native/fixtures/litert_lm_v0210_5_owner_release.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
