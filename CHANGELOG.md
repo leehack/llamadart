@@ -1,6 +1,24 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.40.0
+
+- Update native and Web llama.cpp to v1.3.0. Build custom libraries from the matching commit and recreate saved prompt caches.
+- Native llama.cpp reports decode failures after partial output. The chat parser can flush buffered text before errors on native, WebGPU and LiteRT-LM. Failed chats omit the final chunk. Vulkan device loss raises `LlamaGpuDeviceLostException`.
+- Recompute affected Qwen3 reranker scores because llama.cpp v1.3.0 tokenizes literal ` </s>` differently. The pinned Windows CUDA cache directory limit is now 179 characters.
+- On Metal and CUDA, a positive `moeCacheBytes` budget warms the expert cache during context creation. Local load progress can reach 100% before warmup. Cancellation and disposal wait for context creation to finish. Set `LLAMA_MOE_CACHE_WARMUP=0` beforehand to skip warmup.
+- Opt-in Vulkan on the tested Pixel 9 Pro (Mali-G715) increased first-token latency from 1.4 s to 2.4 s versus native v1.2.0-8. The default CPU route avoids shader compilation. OpenCL with automatic flash attention decoded 5–10% slower on the tested Galaxy Tab S9.
+- Experimental native llama.cpp decisions via `DecisionModel.gguf` were validated on macOS arm64. vLLM d3 and Perplexity decider ran on CPU and Metal. Nemotron 3.5 Decision and Clef-Flash ran on Metal. Clef-Flash supports joint decisions and transcript tags. Use `maxParallelGenerations: 1` for Clef embeddings. Clef refuses text generation and next-token scoring.
+- Implementations of `BackendDecisionLogitsInfo` need ten new metadata getters. Constructor callers can keep using the defaults. The migration guide lists the getters and the empty-context requirement for custom logits backends.
+- LFM3 d1 formats structured instructions and option descriptions like llama.cpp, so scores can change. It rejects null and audio instructions. Single-GGUF decisions require finite numbers. Keep the original JSON to reproduce prompts.
+- Update LiteRT-LM native to v0.21.0-5. Recognized GPU resource limits include CPU guidance on explicit GPU loads and the retry failure when automatic CPU fallback also fails.
+- Use classic or Plus SD 1.5 IP-Adapter image prompts on macOS arm64 CPU or Metal and Linux or Windows x64 CPU or Vulkan. Plus needs a Safetensors adapter and stable-diffusion-native v0.5.0-9. Plus GGUF and FaceID remain unsupported.
+- Enable FLUX.2 klein 4B reference editing with one to four images on Linux and Windows x64 Vulkan with stable-diffusion-native v0.5.0-8 or later.
+- Qualify ERNIE-Image-Turbo Q4_K_M text-to-image on Linux x64 NVIDIA L4 Vulkan and Windows x64 RTX 2080 Vulkan at 512×512 and 1024×1024.
+- Aligned the default WebGPU bridge assets to `v0.1.118`.
+
+Runtime baseline: native llama.cpp `v1.3.0` and Web use upstream `v1.3.0@f1abd29bce8675f9c57a8d970e8a520b37f87b2a`; native LiteRT-LM uses `v0.21.0-5` and stable-diffusion uses `v0.5.0-9`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `521efb35b3e65aab5ff703c971ce9847811c60c84811e119af0bd001616192aa`.
+
 ## 0.39.0
 
 - **Migration:** Re-evaluate prompts and recreate saved native llama.cpp state when upgrading the bundled runtime to `v1.2.0-7`. The saved build identity no longer matches.
