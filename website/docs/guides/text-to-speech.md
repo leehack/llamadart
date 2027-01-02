@@ -559,9 +559,11 @@ The [chat app](../examples/chat-app) has a Qwen3-TTS mode built on this API.
   output backpressure are unavailable, and incremental chunks need
   `streamAudio` on a supporting native runtime (see
   [Streaming audio](#streaming-audio)).
-- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 and llama.cpp audio
-  generation are experimental. The models other than Qwen3-TTS were checked on
-  macOS arm64 (CPU) with an ASR round trip, and VoxCPM2 on Metal only. Kokoro
+- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Gradium Phonon,
+  Kokoro, VoxCPM2 and llama.cpp audio generation are experimental. On macOS
+  arm64, LFM3-Audio, Soprano, Chatterbox, Pocket TTS and Kokoro were checked
+  on CPU with an ASR round trip. Gradium Phonon 31M English was checked on
+  CPU and Metal with an ASR round trip, and VoxCPM2 was checked on Metal. Kokoro
   (CPU and Vulkan) and VoxCPM2's default voice (CPU and Vulkan) were also
   checked on an Android arm64 Pixel 9 Pro, the CPU paths with llamadart-native
   v1.1.1-2 and v1.1.1-4 and the Vulkan paths with v1.1.1-4
