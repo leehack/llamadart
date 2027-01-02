@@ -133,8 +133,8 @@ the same.
 
 ### Linux and Windows x64 reproduction
 
-For classic qualification, use the published `v0.5.0-8` runtime archive for the host and backend. Select
-the same CPU or Vulkan build via
+Use the published `v0.5.0-9` runtime archive for the host and backend.
+Select the same CPU or Vulkan build via
 `hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` in
 `example/basic_app/pubspec.yaml`. Use the same archive for the reference and
 the Dart test. For CPU, build a scratch copy of the fixture with output sides

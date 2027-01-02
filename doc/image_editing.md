@@ -56,7 +56,7 @@ sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
 
 On Linux x64 pass `--backend cpu` or `--backend vulkan`; `auto` runs the CPU.
-Use the published v0.5.0-8 Linux x64 Vulkan archive with the Vulkan loader
+Use the published v0.5.0-9 Linux x64 Vulkan archive with the Vulkan loader
 installed. Find the CLI's loaded `libstable-diffusion.so` with `ldd` and compare
 that library's SHA-256 with `nativeLibrarySha256` in the new test JSON. The
 field identifies the library Dart loaded for that run.

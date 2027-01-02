@@ -2091,7 +2091,8 @@ See [the pinned files and run command](image_ernie.md).
 ### Qwen Image 2.1 Turbo text-to-image
 
 `image-qwen-turbo` checks the Q8_0 checkpoint, Qwen3-VL-8B Q4_K_M encoder
-and BF16 VAE on macOS arm64 Metal. It compares 1024×1024 RGBA with direct
+and BF16 VAE on macOS arm64 Metal with stable-diffusion-native v0.5.0-7.
+It compares 1024×1024 RGBA with direct
 C++, including the ordinary eight-step schedule as a control. It checks
 same-seed replay, step-one cancellation, reuse and reload, along with typed
 refusals for incompatible components, dimensions and unsupported requests.

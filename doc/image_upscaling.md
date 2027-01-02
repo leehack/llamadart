@@ -40,8 +40,8 @@ checks them against the native tensor.
 
 ## Reproduce
 
-Use a sibling `stable-diffusion-native` checkout at the v0.5.0-8 owner
-commit `31e50c14ca2c15b7cd09b68b3a3a040b9c63a5a6`. The examples target
+Use a sibling `stable-diffusion-native` checkout at the v0.5.0-9 owner
+commit `d49497fad07b5628255e768f831ec84e5874db47`. The examples target
 provides the independent `sd-cli -M upscale` reference.
 
 ```bash
@@ -107,7 +107,7 @@ TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
   test/integration/stable_diffusion_runtime_hook_test.dart
 upscale_reference="$(mktemp -d)"
 cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
-cp .dart_tool/llamadart/stable_diffusion/0.5.0-8/macos-arm64/libstable-diffusion.dylib \
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-9/macos-arm64/libstable-diffusion.dylib \
   "$upscale_reference/"
 export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
@@ -134,8 +134,8 @@ unset LLAMADART_UPSCALE_FAMILY LLAMADART_UPSCALE_ESRGAN LLAMADART_UPSCALE_OUTPUT
 ```
 
 On real Linux x64 hardware use the published
-`stable-diffusion-native-runtime-linux-x64-v0.5.0-8.tar.gz` CPU archive or
-the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-8.tar.gz`
+`stable-diffusion-native-runtime-linux-x64-v0.5.0-9.tar.gz` CPU archive or
+the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-9.tar.gz`
 archive with the Vulkan loader installed. Build the CLI from the
 owner release commit and upstream revision in the matching release manifest.
 Use `ldd` to verify the CLI resolves the same published

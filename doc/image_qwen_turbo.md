@@ -161,7 +161,9 @@ diffusion flash attention and disabled VAE direct convolution. Default
 memory check enabled. Seed 1070 and the foliage prompt in the Linux
 example reproduce the Metal comparison.
 
-Run from the repository root with the pinned Flutter SDK. Set `WEIGHTS` to
+To reproduce this historical qualification, use the
+[llamadart revision that pins stable-diffusion-native v0.5.0-7](https://github.com/leehack/llamadart/tree/9d495169ccc142c3968d3f3a3eb9a9fb6121561c)
+and run from its repository root with the pinned Flutter SDK. Set `WEIGHTS` to
 the directory with the pinned files, and `SMOLLM2` to the 576-wide encoder
 used for the load refusal. The Dart test checks the pinned input and
 runtime hashes and writes PNGs to `build/image-qwen-turbo`. Set
@@ -216,7 +218,7 @@ done
 Append `rounded` to the reference command to measure the native dimensions
 without Dart's alignment check.
 
-### Observed Metal results
+### Observed Metal results on v0.5.0-7
 
 The Metal comparison used macOS 27.2.1 (26B131), an Apple M4 Max with
 64 GiB, Dart 3.13.1 (Flutter 3.47.1) and `MTL0`.

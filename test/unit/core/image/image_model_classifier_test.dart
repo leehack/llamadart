@@ -339,6 +339,7 @@ void main() {
     }
 
     for (final (tensor, shape) in <(String, List<int>?)>[
+      ('proj_in.bias', [769]),
       ('proj_out.weight', [768, 769]),
       ('proj_out.bias', [769]),
       ('norm_out.weight', [769]),

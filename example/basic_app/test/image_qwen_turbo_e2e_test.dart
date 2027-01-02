@@ -280,7 +280,12 @@ void main() {
 
     // The SDK rewrites the install name and re-signs the staged Mach-O.
     final runtime = _loadedRuntime();
-    expect(await _digest(runtime, 4096, 76564800), _runtimePayloadSha);
+    expect(
+      await _digest(runtime, 4096, 76564800),
+      _runtimePayloadSha,
+      reason:
+          'Reproduce the v0.5.0-7 qualification in doc/image_qwen_turbo.md.',
+    );
     final runtimeSha = await _digest(runtime);
 
     await _refuseLoad(

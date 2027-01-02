@@ -15,11 +15,34 @@ import 'package:test/test.dart';
 import 'image_ip_adapter_comparison.dart';
 import 'image_runtime_qualification_windows.dart';
 
-const metalRecipeRuntimeHashes = {
-  '4350a653e6677a0f0a077aa817a2f9624b4bab0e853ff05df99a662aaea341dc':
-      '4b26d88984e970a24ba03d3a2e1f340aa9a9172dde6ed2533b65997e01488270',
-  '5fee338f6e9ff2c0fbbe0de560f399d570732fb337e1cdc2faeb2aa2b05d038c':
-      '28cea34ae012bb3eb192f88d24ce40fa822d7478e02cfb9eddb1cf919a607640',
+const qualifiedMetalRecipeRuntimes = {
+  'v0.5.0-7': (
+    library: '4350a653e6677a0f0a077aa817a2f9624b4bab0e853ff05df99a662aaea341dc',
+    payload: '4b26d88984e970a24ba03d3a2e1f340aa9a9172dde6ed2533b65997e01488270',
+    payloadEnd: 76564800,
+  ),
+  'v0.5.0-8': (
+    library: '5fee338f6e9ff2c0fbbe0de560f399d570732fb337e1cdc2faeb2aa2b05d038c',
+    payload: '28cea34ae012bb3eb192f88d24ce40fa822d7478e02cfb9eddb1cf919a607640',
+    payloadEnd: 76564800,
+  ),
+  'v0.5.0-9': (
+    library: 'ecaa90adc59a8265e32cda1293335e373f71c6587782d4d80dee265b608e431b',
+    payload: 'f5780733f9ede4a7410773b27419ae7233acc8ca451972797510cbda18219a04',
+    payloadEnd: 76597600,
+  ),
+};
+
+const qualifiedVulkanRecipeRuntimes = {
+  'v0.5.0-8': (
+    linux: '8eaf7328cde833239277ae26bade87835b82ed0699548200a4982334b0e1bc6e',
+    windows: '21b5b29966dba64bbd1b02881ab7447ad879cf131637e8db9d1f142a866a8b0b',
+  ),
+  // Carries forward the v0.5.0-8 Vulkan measurements after the Metal reruns.
+  'v0.5.0-9': (
+    linux: 'bf0132a0f955f559d87c7c7315ddf7598802de41772aef2f58cc2bd7d396457f',
+    windows: 'a00ca317e107491cd58abc82fa56ac388f5e52aad9ca5668d9914532c9610730',
+  ),
 };
 
 final class _DlInfo extends Struct {
@@ -59,26 +82,28 @@ Future<String> verifyImageRecipeRuntime({
   if (vulkan) {
     final hash = await fileSha256(path);
     expect(
-      hash,
-      Platform.isWindows
-          ? '21b5b29966dba64bbd1b02881ab7447ad879cf131637e8db9d1f142a866a8b0b'
-          : '8eaf7328cde833239277ae26bade87835b82ed0699548200a4982334b0e1bc6e',
-      reason: 'Use the pinned v0.5.0-8 Vulkan library.',
+      qualifiedVulkanRecipeRuntimes.values.map(
+        (runtime) => Platform.isWindows ? runtime.windows : runtime.linux,
+      ),
+      contains(hash),
+      reason: 'Use a qualified Vulkan library.',
     );
     return hash;
   }
 
   // Dart rewrites the install name and signs the staged dylib. The pinned
   // Mach-O sections and link data lie between the load commands and signature.
-  final payload = await fileSha256(path, 4096, 76564800);
-  if (bundle == null) {
-    expect(metalRecipeRuntimeHashes.values, contains(payload));
-  } else {
-    final original = '$bundle/lib/libstable-diffusion.dylib';
-    final originalHash = await fileSha256(original);
-    expect(metalRecipeRuntimeHashes, containsPair(originalHash, payload));
+  final originalHash = bundle == null
+      ? null
+      : await fileSha256('$bundle/lib/libstable-diffusion.dylib');
+  final payloads = <int, String>{};
+  for (final runtime in qualifiedMetalRecipeRuntimes.values) {
+    if (originalHash != null && originalHash != runtime.library) continue;
+    final end = runtime.payloadEnd;
+    final payload = payloads[end] ??= await fileSha256(path, 4096, end);
+    if (payload == runtime.payload) return fileSha256(path);
   }
-  return fileSha256(path);
+  fail('Use a qualified Metal library and a matching reference bundle.');
 }
 
 final _vulkanAllocationFailure = RegExp(
