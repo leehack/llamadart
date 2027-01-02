@@ -145,9 +145,10 @@ void main() {
     await disposing;
     expect(engine.dispose(), same(disposing));
     expect(backend.modelLoadCalls, 1);
-    expect(backend.freedContexts, [1]);
+    expect(backend.contextCreateCalls, 0);
+    expect(backend.freedContexts, isEmpty);
     expect(backend.freedModels, [1]);
-    expect(backend.events, ['contextFree', 'modelFree', 'dispose']);
+    expect(backend.events, ['modelFree', 'dispose']);
   });
 
   for (final operation in ['load', 'unload']) {

@@ -60,6 +60,7 @@ class MockLlamaBackend
   int modelLoadCalls = 0;
   int modelLoadFromUrlCalls = 0;
   int modelFreeCalls = 0;
+  int contextCreateCalls = 0;
   int contextFreeCalls = 0;
   int cancelGenerationCalls = 0;
   int disposeCalls = 0;
@@ -130,6 +131,7 @@ class MockLlamaBackend
 
   @override
   Future<int> contextCreate(int modelHandle, ModelParams params) async {
+    contextCreateCalls += 1;
     if (failContextCreate) {
       throw Exception('context create failed');
     }
@@ -3109,8 +3111,8 @@ void main() {
       expect(unloadingEngine.contextHandle, isNull);
     });
 
-    test('a load racing dispose throws LlamaStateException and dispose '
-        'unloads its model', () async {
+    test('a path load racing dispose throws LlamaStateException, skips the '
+        'context and frees its model', () async {
       final loadGate = Completer<void>();
       final slowBackend = MockLlamaBackend(modelLoadDelay: loadGate.future);
       final slowEngine = LlamaEngine(slowBackend);
@@ -3140,7 +3142,8 @@ void main() {
       await dispose;
 
       expect(slowBackend.modelLoadCalls, 1);
-      expect(slowBackend.contextFreeCalls, 1);
+      expect(slowBackend.contextCreateCalls, 0);
+      expect(slowBackend.contextFreeCalls, 0);
       expect(slowBackend.modelFreeCalls, 1);
       expect(slowBackend.disposeCalls, 1);
       expect(slowEngine.isReady, isFalse);

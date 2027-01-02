@@ -788,20 +788,72 @@ void main() {
       expect(backend.events, isEmpty);
     }, timeout: const Timeout(Duration(seconds: 10)));
 
-    test(
-      'dispose during the load unloads the model and the call throws',
-      () async {
+    for (final (label, source, path) in [
+      ('local model', localModel, '/models/local.gguf'),
+      ('downloaded model', remoteModel, '/cache/model.gguf'),
+    ]) {
+      test(
+        'cancelling a $label load skips context and projector creation',
+        () async {
+          final loadGate = Completer<void>();
+          final backend = _Backend()..modelLoadDelay = loadGate.future;
+          final token = ModelDownloadCancelToken();
+          final engine = LlamaEngine(
+            backend,
+            modelDownloadManager: _Manager(cacheFiles()),
+          );
+          addTearDown(engine.dispose);
+
+          final loading = engine.setModel(
+            LlamaModel(source, projector: remoteProjector),
+            download: ModelLoadOptions(cancelToken: token),
+          );
+          await backend.modelLoadStarted.future;
+          token.cancel();
+          loadGate.complete();
+
+          await expectLater(
+            loading,
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                'Model loading was cancelled.',
+              ),
+            ),
+          );
+          expect(backend.events, ['modelLoad $path', 'modelFree']);
+          expect(backend.contextParams, isEmpty);
+          expect(backend.modelFreeCalls, 1);
+          expect(engine.isReady, isFalse);
+          expect(engine.modelHandle, isNull);
+
+          await engine.setModel(LlamaModel(localModel));
+
+          expect(engine.isReady, isTrue);
+          expect(backend.contextParams, hasLength(1));
+        },
+      );
+    }
+
+    for (final cancelToo in [false, true]) {
+      test('dispose during model loading skips context and projector creation'
+          '${cancelToo ? ' even when the caller also cancels' : ''}', () async {
         final loadGate = Completer<void>();
         final backend = _Backend()..modelLoadDelay = loadGate.future;
+        final token = ModelDownloadCancelToken();
         final engine = LlamaEngine(
           backend,
           modelDownloadManager: _Manager(cacheFiles()),
         );
+        addTearDown(engine.dispose);
 
         final loading = engine.setModel(
           LlamaModel(remoteModel, projector: remoteProjector),
+          download: ModelLoadOptions(cancelToken: token),
         );
         await backend.modelLoadStarted.future;
+        if (cancelToo) token.cancel();
         final dispose = engine.dispose();
         loadGate.complete();
 
@@ -816,11 +868,16 @@ void main() {
           ),
         );
         await dispose;
+
+        expect(token.isCancelled, cancelToo);
+        expect(backend.events, ['modelLoad /cache/model.gguf', 'modelFree']);
+        expect(backend.contextParams, isEmpty);
         expect(backend.modelFreeCalls, 1);
         expect(backend.disposeCalls, 1);
         expect(engine.isReady, isFalse);
-      },
-    );
+        expect(engine.modelHandle, isNull);
+      });
+    }
 
     test('dispose while the replaced model unloads stops the call before '
         'the new model loads', () async {
