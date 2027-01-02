@@ -1,5 +1,6 @@
-## Unreleased
+## 0.40.0
 
+- Require core `0.40.x`.
 - Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.21.0-5`.
 
 ## 0.39.0

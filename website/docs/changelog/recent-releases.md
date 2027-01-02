@@ -11,6 +11,25 @@ For upgrade planning, combine this page with the
 [Upgrade Checklist](../migration/upgrade-checklist). For breaking changes,
 validate against the exact release tag notes.
 
+## 0.40.0
+
+- Update native and Web llama.cpp to v1.3.0. Rebuild custom native libraries against the matching upstream commit and recreate prompt-cache state saved by earlier builds.
+- Native text and chat streams deliver available text before reporting a decode failure. Detected Vulkan device loss raises LlamaGpuDeviceLostException, and a failed chat stream has no final chunk.
+- Recompute affected Qwen3 reranker scores because llama.cpp v1.3.0 tokenizes literal ` </s>` differently. The pinned Windows CUDA cache directory limit is now 179 characters.
+- On Metal and CUDA, a positive `moeCacheBytes` budget warms the expert cache during context creation. Local load progress can reach 100% before warmup. Cancellation and disposal wait for context creation to finish. Set `LLAMA_MOE_CACHE_WARMUP=0` beforehand to skip warmup.
+- Opt-in Vulkan on the tested Pixel 9 Pro (Mali-G715) increased first-token latency from 1.4 s to 2.4 s versus native v1.2.0-8. The default CPU route avoids shader compilation. OpenCL with automatic flash attention decoded 5–10% slower on the tested Galaxy Tab S9.
+- Use `DecisionModel.gguf` for vLLM d3, Perplexity decider, Nemotron 3.5 Decision and Clef-Flash on native llama.cpp. Clef-Flash supports joint text decisions and transcript tags. Use `maxParallelGenerations: 1` for its embedding and generation contexts.
+- Implementations of `BackendDecisionLogitsInfo` need ten new metadata getters. Constructor callers can keep using the defaults. The migration guide lists the getters and the empty-context requirement for custom logits backends.
+- LFM3 d1 now formats structured instructions and option descriptions like llama.cpp, so scores can change. It rejects null and audio instructions, and decision JSON rejects non-finite numbers. Keep the original JSON to reproduce structured prompts.
+- Single-GGUF decisions reject U+0000 in state, including JSON keys and values.
+- Update LiteRT-LM native to v0.21.0-5. Recognized GPU resource limits include CPU guidance on explicit GPU loads and the retry failure when automatic CPU fallback also fails.
+- Use classic or Plus SD 1.5 IP-Adapter image prompts on macOS arm64 CPU or Metal and Linux or Windows x64 CPU or Vulkan. Plus needs a Safetensors adapter and stable-diffusion-native v0.5.0-9. Plus GGUF and FaceID remain unsupported.
+- Enable FLUX.2 klein 4B reference editing with one to four images on Linux and Windows x64 Vulkan with stable-diffusion-native v0.5.0-8 or later.
+- Qualify ERNIE-Image-Turbo Q4_K_M text-to-image on Linux x64 NVIDIA L4 Vulkan and Windows x64 RTX 2080 Vulkan at 512×512 and 1024×1024.
+- Aligned default WebGPU bridge assets to `v0.1.118`.
+
+Runtime baseline: native llama.cpp `v1.3.0` and Web use upstream `v1.3.0@f1abd29bce8675f9c57a8d970e8a520b37f87b2a`; native LiteRT-LM uses `v0.21.0-5` and stable-diffusion uses `v0.5.0-9`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `521efb35b3e65aab5ff703c971ce9847811c60c84811e119af0bd001616192aa`.
+
 ## 0.39.0
 
 - **Migration:** Re-evaluate prompts and recreate saved native llama.cpp state when upgrading the bundled runtime to `v1.2.0-7`. The saved build identity no longer matches.
@@ -46,30 +65,4 @@ validate against the exact release tag notes.
 - Aligned default WebGPU bridge assets to `v0.1.117`.
 
 Runtime baseline: native llama.cpp `v1.2.0-7` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-4` and stable-diffusion uses `v0.5.0-8`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `4f69c03b333993f2c990ae40d7b2760f6dc079156b26e1db5b4b2c8b64d2a81a`.
-
-## 0.38.0
-
-- **Breaking:** Handle a nullable `ImageUpscalerParams.tileSize`. Null selects the host limit reported in `ImageUpscalerCapabilities.maxTileSize` after load.
-- **Breaking for interface implementations:** Add `supportedControlNetTypes` to implementations of `ImageGenerationCapabilities`. Return an empty set when SDXL ControlNet Union is unavailable.
-- **Breaking for interface implementations:** Add `removePartialDownload` to implementations of `DefaultModelDownloadManager`. The built-in manager can remove owned partial files and keeps resumable partials during stale-metadata pruning.
-- **Behavior change:** Correct discrete schedule indexing and single-file SDXL OpenCLIP projection. Fixed-seed images can change. Reconvert affected older SDXL GGUFs from the original checkpoint.
-- Catch `LlamaImageOutOfMemoryException` when native image generation or upscaling reports an explicit allocation failure. It extends `LlamaInferenceException` and the model stays loaded.
-- Use one six-type SDXL ControlNet Union with an SDXL Base full-VAE checkpoint on macOS arm64 CPU or Metal. Select a control type from the loaded model’s capabilities and supply a preprocessed RGB control map.
-- Edit RGB images with an optional binary mask on Windows x64 and Linux x64 CPU or Vulkan using an SD 1.x or SD 2.x checkpoint with an embedded full VAE.
-- Upscale images with ESRGAN (Preview) on Windows x64 and Linux x64 CPU or Vulkan. The maximum tile edge is 80 pixels on Windows and 96 on Linux. Select `ComputeDevice.gpu` for Vulkan.
-- Use PixelShuffle MoSR upscaling (Preview) on macOS arm64 CPU or Metal.
-- Apply LoRA adapters to SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux x64 Vulkan. After a successful request, the runtime keeps only the current merged adapter and scale combination. A successful plain request releases it.
-- Load local Diffusers directories for SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal and on Linux or Windows x64 CPU or Vulkan. Missing canonical components can use unsharded `.fp16.safetensors` files. UNets containing `class_embedding.*` or `encoder_hid_proj.*` tensors now throw `LlamaUnsupportedException` during load.
-- Ship stable-diffusion-native `v0.5.0-6` with matching Apple frameworks, one-step Karras sampling and a fix for a Linux Vulkan crash at process exit after driver discovery.
-- Reject GGUF tensor tables whose declared sizes exceed the file before allocating buffers.
-- Ship LiteRT-LM native `v0.21.0-4` with matching Apple frameworks. Fix a crash when Android apps load OpenSSL after LiteRT-LM and hide bundled zlib and Oniguruma symbols on Linux.
-- Use `doctor --check --devices` to see desktop GPU visibility, default device selection and CPU fallback reasons. Doctor also reports Linux kernel and Windows build versions.
-- Collect native runtime setup reports inside Android and iOS apps. Opt in to device probes for Android llama.cpp Vulkan or physical iOS Stable Diffusion Metal.
-- Browser setup reports show per-runtime status, Wasm and worker checks, WebGPU adapter limits and read-only storage observations. Dart-to-Wasm apps reuse the Web image bridge.
-- Document a Qwen Image 2.1 Turbo custom-sigma recipe measured on Linux x64 Vulkan with an NVIDIA L4.
-- Set KV cache types, CPU MoE layer count and MoE GPU cache budget in the native llama.cpp benchmark tools.
-- Document measured `ModelParams.moeCacheBytes` sizing on an 8 GiB RTX 2080 with Windows CUDA. A sufficiently large cache helped with roughly 600 MiB or more of VRAM free at peak. Small budgets and spills into shared GPU memory slowed generation.
-- Keep default WebGPU bridge assets at `v0.1.116` (unchanged from 0.37.0).
-
-Runtime baseline: native llama.cpp `v1.2.0-3` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-4` and stable-diffusion uses `v0.5.0-6`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
 

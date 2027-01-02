@@ -2,17 +2,76 @@
 
 This document covers the major breaking upgrade paths.
 
-## llama.cpp v1.3.0 runtime upgrade
+## `0.39.x` -> `0.40.0`: Apple companions, saved state, and runtime behavior
 
-- Recreate prompt-cache state saved by any earlier release when upgrading
-  to a native or Web runtime built from llama.cpp `v1.3.0`. Published core
-  `0.39.0` uses llamadart-native `v1.2.0-7` and Web bridge assets `v0.1.117`.
-  A compatible old raw session still loads without an error. Native and Web
-  raw sessions carry no build identity, and these upgrades retain session
-  version 11. Compare the saved `LlamaStateIdentity` with
-  `await engine.stateIdentity()` using `matches()` before calling
-  `stateLoadFile` or `stateLoadBytes`. On a mismatch, evaluate the original
-  prompt again and save the new state and identity.
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.40.0` companions require `llamadart: '>=0.40.0 <0.41.0'`. Apps that
+  supply a custom native llama.cpp library need a build of the exact upstream
+  `v1.3.0` commit documented in the
+  [support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix).
+  Update custom browser deployments as a set using the
+  [bridge asset instructions](https://llamadart.leehack.com/docs/platforms/webgpu-bridge#pinned-bridge-assets).
+- Recreate prompt-cache state saved by earlier native and Web llama.cpp
+  builds. Both runtimes retain session format 11, and a compatible old raw
+  session can load because it carries no build identity. Compare the saved
+  `LlamaStateIdentity` with `await engine.stateIdentity()` using `matches()`
+  before `stateLoadFile` or `stateLoadBytes`. On a mismatch, evaluate the
+  original prompt again and save the new state and identity.
+- Handle errors on native text and chat generation streams. A failed decode
+  can emit partial text before `LlamaInferenceException`, or
+  `LlamaGpuDeviceLostException` when the runtime detects GPU device loss.
+  An errored chat stream has no final chunk. Treat partial output as an
+  incomplete turn. After device loss, dispose the affected engine and load
+  on CPU or restart the app before using the GPU again.
+- Recompute Qwen3 reranker scores for inputs affected by the new tokenization
+  of literal ` </s>`. Recheck LFM3 d1 scoring fixtures and thresholds.
+  Structured instructions and non-string option descriptions now follow
+  llama.cpp's Python-style text formatting. Keep these inputs below 128
+  levels of nesting. `DecisionQuestion.toJson()` still writes string
+  instructions. Preserve the original JSON if you need to reproduce the
+  model prompt after serialization. LFM3 d1 rejects null
+  instructions with `LlamaDecisionException` and audio instructions with
+  `LlamaUnsupportedException`. Non-finite JSON numbers are rejected with
+  `LlamaDecisionException`. Single-GGUF decision state rejects U+0000 in
+  text, JSON keys and JSON values. Remove it before submitting state.
+- Classes that implement `BackendDecisionLogitsInfo` must add the
+  `hasMemory`, `isCausal`, `supportsDecisionLabels`, `maxSpans`,
+  `supportsPoolSpans`, `decisionLabels`, `maskTokenId`, `vocabSize`,
+  `maxTrainContextTokens` and `controlOrUnknownTokenTexts` getters. The
+  constructor takes all ten as optional named arguments. A fake can use
+  its defaults for unavailable metadata. Custom `BackendDecisionLogits`
+  implementations must start every `decisionLogits` pass with empty context
+  memory. `LlamaEngineBackendHooks` adds `runDecisionPoolSpanScoresBackend`
+  for Clef-Flash. It throws `LlamaUnsupportedException` when the loaded
+  backend lacks pool-span support.
+- Use a single generation slot (`maxParallelGenerations: 1`) for Clef-Flash
+  embedding and generation contexts. Its decision context is reserved for
+  `DecisionEngine`. Clef reranking, text-to-speech and speculative drafts
+  are unsupported.
+- A positive `moeCacheBytes` budget now warms the expert cache during Metal
+  or CUDA context creation. Local-file load progress can reach 100% before
+  warmup starts. Wait for the load future before using the engine. Cancellation
+  and disposal wait for context creation to finish. Set
+  `LLAMA_MOE_CACHE_WARMUP=0` before creating the context to skip warmup.
+- Recheck startup latency when opting in to Vulkan on Android. On the tested
+  Pixel 9 Pro (Mali-G715), first-token latency rose from 1.4 s to 2.4 s
+  against the previous native build tested. Keep the default CPU route or see
+  the [device-specific workaround](https://llamadart.leehack.com/docs/platforms/known-platform-issues#android).
+  The tested Galaxy Tab S9 also decoded 5–10% slower with OpenCL and automatic
+  flash attention. The pinned Windows CUDA cache directory limit is now 179
+  characters.
+- LiteRT-LM engine creation now surfaces recognized GPU resource limits.
+  Explicit GPU loads explain the native limit and how to select CPU. When an
+  automatic CPU retry also fails, the diagnostic includes the retry failure
+  and cache advice when applicable.
+- Existing SD 1.5 IP-Adapter code can use a Plus Safetensors adapter with its
+  CLIP ViT-H/14 encoder. The loaded adapter header selects the program.
+  Replace Plus GGUF or FaceID weights with a supported adapter when load
+  reports `LlamaUnsupportedException`. Classic and Plus requests now admit
+  Linux and Windows x64 CPU or Vulkan alongside macOS arm64 CPU or Metal.
+  Check `supportsIpAdapter` after load. FLUX.2 klein 4B reference editing now
+  also admits Linux and Windows x64 Vulkan with all recipe components on GPU.
+  Check `supportedReferenceEditingRecipes` before offering editing.
 
 ## `0.38.x` -> `0.39.0`: Apple companions, saved state, and runtime behavior
 
