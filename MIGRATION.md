@@ -6,9 +6,8 @@ This document covers the major breaking upgrade paths.
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
   `0.40.0` companions require `llamadart: '>=0.40.0 <0.41.0'`. Apps that
-  supply a custom native llama.cpp library need a build of the exact upstream
-  `v1.3.0` commit documented in the
-  [support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix).
+  supply a custom native llama.cpp library need upstream `v1.3.0` at
+  `f1abd29bce8675f9c57a8d970e8a520b37f87b2a`.
   Update custom browser deployments as a set using the
   [bridge asset instructions](https://llamadart.leehack.com/docs/platforms/webgpu-bridge#pinned-bridge-assets).
 - Recreate prompt-cache state saved by earlier native and Web llama.cpp
@@ -17,23 +16,23 @@ This document covers the major breaking upgrade paths.
   `LlamaStateIdentity` with `await engine.stateIdentity()` using `matches()`
   before `stateLoadFile` or `stateLoadBytes`. On a mismatch, evaluate the
   original prompt again and save the new state and identity.
-- Handle errors on native text and chat generation streams. A failed decode
-  can emit partial text before `LlamaInferenceException`, or
-  `LlamaGpuDeviceLostException` when the runtime detects GPU device loss.
-  An errored chat stream has no final chunk. Treat partial output as an
-  incomplete turn. After device loss, dispose the affected engine and load
-  on CPU or restart the app before using the GPU again.
+- A native llama.cpp decode failure can deliver partial text before
+  `LlamaInferenceException` or `LlamaGpuDeviceLostException`. On native,
+  WebGPU and LiteRT-LM chat streams, the shared parser can deliver buffered
+  text before forwarding a stream error. Treat a failed stream as an
+  incomplete turn without a final chunk. After GPU device loss, dispose the
+  affected engine and load on CPU or restart the app before using the GPU again.
 - Recompute Qwen3 reranker scores for inputs affected by the new tokenization
   of literal ` </s>`. Recheck LFM3 d1 scoring fixtures and thresholds.
   Structured instructions and non-string option descriptions now follow
   llama.cpp's Python-style text formatting. Keep these inputs below 128
   levels of nesting. `DecisionQuestion.toJson()` still writes string
   instructions. Preserve the original JSON if you need to reproduce the
-  model prompt after serialization. LFM3 d1 rejects null
-  instructions with `LlamaDecisionException` and audio instructions with
-  `LlamaUnsupportedException`. Non-finite JSON numbers are rejected with
-  `LlamaDecisionException`. Single-GGUF decision state rejects U+0000 in
-  text, JSON keys and JSON values. Remove it before submitting state.
+  model prompt after serialization. LFM3 d1 rejects null instructions with
+  `LlamaDecisionException` and audio instructions with
+  `LlamaUnsupportedException`. Single-GGUF decision inputs require finite
+  numbers. Like LFM3 d1, the new single-GGUF families reject U+0000 in state,
+  including JSON keys and values.
 - Classes that implement `BackendDecisionLogitsInfo` must add the
   `hasMemory`, `isCausal`, `supportsDecisionLabels`, `maxSpans`,
   `supportsPoolSpans`, `decisionLabels`, `maskTokenId`, `vocabSize`,
@@ -44,10 +43,13 @@ This document covers the major breaking upgrade paths.
   memory. `LlamaEngineBackendHooks` adds `runDecisionPoolSpanScoresBackend`
   for Clef-Flash. It throws `LlamaUnsupportedException` when the loaded
   backend lacks pool-span support.
-- Use a single generation slot (`maxParallelGenerations: 1`) for Clef-Flash
-  embedding and generation contexts. Its decision context is reserved for
-  `DecisionEngine`. Clef reranking, text-to-speech and speculative drafts
-  are unsupported.
+- The new decision families are experimental. vLLM d3 and Perplexity decider
+  were validated on macOS arm64 CPU and Metal. Nemotron 3.5 Decision and
+  Clef-Flash were validated on macOS arm64 Metal.
+- Set `maxParallelGenerations: 1` when loading Clef-Flash for embeddings.
+  Its decision context is reserved for `DecisionEngine`. Clef refuses text
+  generation, next-token scoring, reranking, text-to-speech and speculative
+  drafts.
 - A positive `moeCacheBytes` budget now warms the expert cache during Metal
   or CUDA context creation. Local-file load progress can reach 100% before
   warmup starts. Wait for the load future before using the engine. Cancellation
