@@ -262,7 +262,7 @@ Result: 1 of 3 runtimes failed to load.
 
 llama.cpp         OK      v1.3.0 expected; backends: cpu, vulkan
 
-LiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0
+LiteRT-LM         OK      v0.21.0-5 expected; C API 1.2.0
 
 stable-diffusion  FAILED  VULKAN_LOADER_MISSING
     The Vulkan loader (libvulkan.so.1) could not be found.

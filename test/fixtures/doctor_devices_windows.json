@@ -1,5 +1,5 @@
 {
-  "text": "llamadart 0.36.0 native & device check: Windows 10.0.22631 x64, Dart 3.13.1\nResult: 2 of 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu\n    Devices: none\n    Default: cpu.\n    Why CPU: The Vulkan loader could not be opened.\n    Fix: Install a Vulkan GPU driver and the system Vulkan loader, or use CPU.\n    vulkan: VULKAN_LOADER_MISSING (vulkan-1.dll).\n\nLiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0\n    Backends: cpu, gpu\n    Devices: unknown\n    Default: cpu.\n    GPU: Model-free device enumeration is unavailable for this runtime configuration.\n    Fix: Check GPU startup with the intended model and runtime.\n    Why CPU: LiteRT-LM defaults to CPU on this platform.\n    Fix: Pass ComputeDevice.gpu to opt into the GPU backend.\n\nstable-diffusion  NOT INCLUDED\n    The optional image runtime is absent from this build.\n    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
+  "text": "llamadart 0.36.0 native & device check: Windows 10.0.22631 x64, Dart 3.13.1\nResult: 2 of 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu\n    Devices: none\n    Default: cpu.\n    Why CPU: The Vulkan loader could not be opened.\n    Fix: Install a Vulkan GPU driver and the system Vulkan loader, or use CPU.\n    vulkan: VULKAN_LOADER_MISSING (vulkan-1.dll).\n\nLiteRT-LM         OK      v0.21.0-5 expected; C API 1.2.0\n    Backends: cpu, gpu\n    Devices: unknown\n    Default: cpu.\n    GPU: Model-free device enumeration is unavailable for this runtime configuration.\n    Fix: Check GPU startup with the intended model and runtime.\n    Why CPU: LiteRT-LM defaults to CPU on this platform.\n    Fix: Pass ComputeDevice.gpu to opt into the GPU backend.\n\nstable-diffusion  NOT INCLUDED\n    The optional image runtime is absent from this build.\n    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
   "json": {
     "schema_version": 1,
     "scope": "desktop_native_device_check",
@@ -21,7 +21,7 @@
       },
       {
         "name": "litert_lm",
-        "expected_release_tag": "v0.21.0-4",
+        "expected_release_tag": "v0.21.0-5",
         "publication": "published",
         "loaded_version": "unknown",
         "native_loading": "checked"

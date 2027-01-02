@@ -20,6 +20,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_chat_templates.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_gpu_adapter.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_last_error.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_legacy_service_client.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_npu_dispatch_resolver.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_tensor_npu_guard.dart';
@@ -3934,6 +3935,229 @@ void main() {
           service.dispose();
         }
       }
+    });
+
+    const gpuBufferLimitDetail =
+        'Buffer with size - 155582464 bytes can not be '
+        'created. Max buffer size for this GPU - 134217728 bytes. Shape - '
+        '{bhwdc, {1, 1, 1, 1, 155582464}}, data type - uint8.; INT8 weights '
+        'tensor 2101 with shape [151936, 1, 1, 1024] is not supported '
+        'on this WebGPU device.';
+    for (final (name, code, detail, cacheDirIsExplicit, hasCacheHint) in [
+      (
+        'GPU buffer limit with a configured cache',
+        8,
+        'RESOURCE_EXHAUSTED: $gpuBufferLimitDetail',
+        true,
+        false,
+      ),
+      (
+        'GPU buffer limit with the temp cache',
+        8,
+        'RESOURCE_EXHAUSTED: $gpuBufferLimitDetail',
+        false,
+        false,
+      ),
+      (
+        'GPU allocation limit',
+        8,
+        'Requested allocation size - 155582464 bytes. '
+            'Max allocation size for this GPU - 134217728 bytes. '
+            'Shape - {bhwdc, {1, 1, 1, 1, 155582464}}, data type - uint8.',
+        true,
+        false,
+      ),
+      (
+        'WebGPU intermediate tensor limit',
+        8,
+        "Intermediate tensor 2101 requires 155582464 bytes, which exceeds "
+            "the device's max buffer size of 134217728 bytes.",
+        true,
+        false,
+      ),
+      for (final (kind, dimension) in const [
+        ('Image buffer', 'width'),
+        ('Image3D', 'width'),
+        ('Image3D', 'height'),
+        ('Image3D', 'depth'),
+        ('Image2DArray', 'width'),
+        ('Image2DArray', 'height'),
+        ('Image2DArray', 'layers'),
+        ('Image2D', 'width'),
+        ('Image2D', 'height'),
+      ])
+        (
+          'GPU $kind $dimension limit',
+          8,
+          '$kind with $dimension - 512 can not be created. Max '
+              '${kind == 'Image buffer' ? 'image buffer' : kind} '
+              '$dimension for this GPU - 128. Shape - {bhwdc, {1, 1, 1, 1, 512}}, '
+              'data type - uint8.',
+          true,
+          false,
+        ),
+      (
+        'GPU texture channel limit',
+        8,
+        'Image2D with channels - 8 can not be created.',
+        true,
+        false,
+      ),
+      (
+        'GPU texture layout refusal',
+        8,
+        "Image2D doesn't support this pixel layout.",
+        true,
+        false,
+      ),
+      ('unrelated resource exhaustion', 8, 'Allocation failed.', true, true),
+      (
+        'platform address-space limit',
+        8,
+        'Intermediate tensor 2101 requires 155582464 bytes, which exceeds '
+            'the platform address space.',
+        true,
+        true,
+      ),
+      (
+        'image dimensions that do not describe the same limit',
+        8,
+        'Image2D with width - 512 can not be created. '
+            'Max Image2D height for this GPU - 128.',
+        true,
+        true,
+      ),
+      (
+        'allocation limit without the allowed size',
+        8,
+        'Requested allocation size - 155582464 bytes.',
+        true,
+        true,
+      ),
+      (
+        'WebGPU limit without the allowed size',
+        8,
+        "Intermediate tensor 2101 requires 155582464 bytes, which exceeds "
+            "the device's max buffer size of unknown bytes.",
+        true,
+        true,
+      ),
+      (
+        'resource exhaustion without the allowed size',
+        8,
+        'Buffer with size - 155582464 bytes can not be created.',
+        true,
+        true,
+      ),
+      ('different status', 9, gpuBufferLimitDetail, true, true),
+      ('older runtime', null, null, true, true),
+    ]) {
+      test('GPU engine load error for $name', () async {
+        if (!liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
+          markTestSkipped('No LiteRT-LM GPU backend on this platform.');
+          return;
+        }
+        final nativeError = code == null
+            ? null
+            : liteRtLmNativeErrorDetail(code: code, message: detail!);
+        LiteRtLmEngineCreateError? initializeError;
+        try {
+          liteRtLmCheckEngineCreated(
+            0,
+            backend: 'gpu',
+            modelPath: modelFile.path,
+            nativeError: nativeError,
+          );
+        } on LiteRtLmEngineCreateError catch (error) {
+          initializeError = error;
+        }
+        final service = LiteRtLmService(
+          clientFactory: () =>
+              _FakeLiteRtLmRuntimeClient(initializeError: initializeError!),
+        );
+        addTearDown(service.dispose);
+        final params = ModelParams(
+          device: ComputeDevice.gpu,
+          liteRtLmCacheDir: cacheDirIsExplicit ? '${tempDir.path}/cache' : null,
+        );
+        final model = await service.loadModel(modelFile.path, params);
+        service.createContext(model, params);
+        await expectLater(
+          service.tokenize(model, 'hi', true),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('Load with ComputeDevice.cpu'),
+                contains(nativeError ?? 'try backend "cpu".'),
+                hasCacheHint
+                    ? contains('Engine creation also fails when')
+                    : isNot(contains('Engine creation also fails when')),
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('GPU limit followed by CPU failure keeps the cache hint', () async {
+      if (!liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
+        markTestSkipped('No LiteRT-LM GPU backend on this platform.');
+        return;
+      }
+      final nativeError = liteRtLmNativeErrorDetail(
+        code: 8,
+        message: gpuBufferLimitDetail,
+      );
+      late final LiteRtLmEngineCreateError gpuError;
+      try {
+        liteRtLmCheckEngineCreated(
+          0,
+          backend: 'gpu',
+          modelPath: modelFile.path,
+          nativeError: nativeError,
+        );
+      } on LiteRtLmEngineCreateError catch (error) {
+        gpuError = error;
+      }
+      final clients = [
+        _FakeLiteRtLmRuntimeClient(initializeError: gpuError),
+        _FakeLiteRtLmRuntimeClient(
+          initializeError: LiteRtLmEngineCreateError(
+            'CPU initialization failed.',
+          ),
+        ),
+      ];
+      var nextClient = 0;
+      final service = LiteRtLmService(
+        clientFactory: () => clients[nextClient++],
+      );
+      addTearDown(service.dispose);
+      final params = ModelParams(
+        preferredBackend: GpuBackend.metal,
+        liteRtLmCacheDir: '${tempDir.path}/cache',
+      );
+      final model = await service.loadModel(modelFile.path, params);
+      service.createContext(model, params);
+
+      await expectLater(
+        service.tokenize(model, 'hi', true),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains(nativeError),
+              contains('CPU initialization failed.'),
+              contains('runtime cannot write ModelParams.liteRtLmCacheDir'),
+              isNot(contains('try backend "cpu"')),
+              isNot(contains('Load with ComputeDevice.cpu')),
+            ),
+          ),
+        ),
+      );
+      expect(clients.map((client) => client.lastBackend), ['gpu', 'cpu']);
     });
 
     test('an engine that fails to start with a caller-supplied cache '

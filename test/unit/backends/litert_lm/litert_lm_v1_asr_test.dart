@@ -280,6 +280,32 @@ void main() {
       }
     },
   );
+  test('native ASR startup preserves the GPU buffer-limit reason', () async {
+    fault(15);
+    final driver = createLiteRtLmSpeechToTextDriverWithRuntime(_v1SpeechClient);
+    await expectLater(
+      driver.start(_config, libraryPath: path),
+      throwsA(
+        isA<LlamaSpeechException>().having(
+          (error) => error.details,
+          'details',
+          allOf(
+            contains(
+              'LiteRT-LM ASR engine creation failed with native status 8.',
+            ),
+            contains(
+              'Buffer with size - 155582464 bytes can not be created. Max buffer size '
+              'for this GPU - 134217728 bytes. Shape - {bhwdc, {1, 1, 1, 1, 155582464}}, '
+              'data type - uint8.; INT8 weights tensor 2039 with shape [151936, 1, 1, '
+              '1024] is not supported on this WebGPU device.',
+            ),
+            isNot(contains('cache directory')),
+          ),
+        ),
+      ),
+    );
+  });
+
   test('ASR smoke forwards its explicit library and thread count', () async {
     final model = File('${directory.path}/smoke.litertlm')
       ..writeAsStringSync('model-free ASR fixture');

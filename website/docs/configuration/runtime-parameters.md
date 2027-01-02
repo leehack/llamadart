@@ -177,21 +177,25 @@ try {
   `LlamaUnsupportedException` after it loads.
 - `moeCacheBytes`: device memory budget in bytes for llama.cpp's
   experimental GPU cache of those host experts (`--moe-cache-mib`, which
-  takes MiB). `0` disables it; it needs a nonzero `cpuMoeLayers`, and the
-  load then disables CPU weight repacking so the experts stay cacheable. It
-  runs on Metal and CUDA; with a budget, a load that offloads nothing,
+  takes MiB). The budget caps the cache allocation, and `0` disables it. A
+  positive budget requires a nonzero `cpuMoeLayers` and disables CPU weight
+  repacking so the experts stay cacheable. It runs on Metal and CUDA. With a
+  positive budget, a load that offloads nothing,
   `ModelSplitMode.tensor`, Vulkan (llama.cpp aborts:
   [ggml-org/llama.cpp#30697](https://github.com/ggml-org/llama.cpp/issues/30697))
   and other backends throw `LlamaUnsupportedException` before the model
   loads; `cpuMoeLayers` alone runs on any backend. A budget the GPU cannot
   allocate, or too small for one token's experts, fails the load with
-  `LlamaModelException` naming `moeCacheBytes`. Tested on Metal and on one
-  CUDA host (RTX 2080 8 GiB on Windows). On Metal with unified memory, caching
-  adds copies within system memory. Multi-GPU is untested.
+  `LlamaModelException` naming `moeCacheBytes`. Tested on Metal and on CUDA
+  with a Linux NVIDIA L4 and a Windows RTX 2080 (8 GiB). On Metal with unified
+  memory, caching adds copies within system memory. Enabling the cache can
+  change greedy output. Multi-GPU is untested.
 
   With a positive budget, llama.cpp v1.3.0 warms the cache during context
   creation on Metal and CUDA. Set `LLAMA_MOE_CACHE_WARMUP=0` before creating
-  the context to skip warmup.
+  the context to skip warmup. For a local file, `setModel` progress can reach
+  100% before warmup starts. Cancelling the load or disposing the engine
+  during warmup waits for context creation to finish.
 
   On CUDA, use a budget large enough to avoid excessive copies and aim to
   keep roughly 600 MiB or more of dedicated VRAM free at peak. Compare

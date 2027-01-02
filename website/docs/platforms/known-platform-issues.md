@@ -205,7 +205,7 @@ feature. For which runtime supports which feature, see the
   [#1677](https://github.com/leehack/llamadart/issues/1677).
   `ModelParams(device: ComputeDevice.cpu)` skips the GPU attempt. Gemma 4
   E2B has separate GPU evidence; it does not qualify Qwen3.
-- The LiteRT-LM native `v0.21.0-4` pin retains the refusal of GPU engine creation for the exact
+- The LiteRT-LM native `v0.21.0-5` pin retains the refusal of GPU engine creation for the exact
   `Qwen3.5-0.8B_int8.litertlm` artifact on Pixel 9 Pro (Mali-G715). With
   `ComputeDevice.gpu`, first use throws `LlamaUnsupportedException` with
   `Android GPU safety restriction` and a CPU recommendation.
@@ -213,6 +213,12 @@ feature. For which runtime supports which feature, see the
   adjustment. Select `ComputeDevice.cpu` to skip the initial GPU attempt.
   The previous runtime aborted during OpenCL engine creation.
   [#2946](https://github.com/leehack/llamadart/issues/2946), [upstream report](https://github.com/google-ai-edge/LiteRT-LM/issues/4178#issuecomment-7498182879).
+- Native LiteRT-LM `v0.21.0-5` reports `RESOURCE_EXHAUSTED` when a model
+  exceeds a GPU allocation, buffer, or texture limit. Load with
+  `ComputeDevice.cpu` to skip the GPU. If `ComputeDevice.auto` already tried
+  the CPU and both engines failed, the error reports the failed retry and
+  retains cache-directory advice when a cache is in use.
+  [#3508](https://github.com/leehack/llamadart/issues/3508).
 - Strict `responseFormat` on the Android arm64 GPU passed on a Galaxy S24
   (Adreno 750) and a Pixel 9 Pro (Mali-G715) with Gemma 4 E2B and Qwen3-0.6B
   through the OpenCL route the manifest request above enables, and on the S24

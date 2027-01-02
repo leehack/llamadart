@@ -1,5 +1,5 @@
 {
-  "text": "llamadart 0.36.0 native & device check: macOS 27.2.1 arm64, Dart 3.13.1\nResult: 2 of 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu, metal\n    Devices:\n      MTL0 (Apple M4 Max, gpu, 51.8 GiB total, 51.8 GiB free)\n    Default: metal (MTL0); actual placement depends on the model.\n\nLiteRT-LM         OK      v0.21.0-4 expected; C API 1.2.0\n    Backends: cpu, gpu\n    Devices: unknown\n    Default: gpu; actual placement depends on the model.\n    GPU: Model-free device enumeration is unavailable for this runtime configuration.\n    Fix: Check GPU startup with the intended model and runtime.\n\nstable-diffusion  NOT INCLUDED\n    The optional image runtime is absent from this build.\n    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
+  "text": "llamadart 0.36.0 native & device check: macOS 27.2.1 arm64, Dart 3.13.1\nResult: 2 of 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu, metal\n    Devices:\n      MTL0 (Apple M4 Max, gpu, 51.8 GiB total, 51.8 GiB free)\n    Default: metal (MTL0); actual placement depends on the model.\n\nLiteRT-LM         OK      v0.21.0-5 expected; C API 1.2.0\n    Backends: cpu, gpu\n    Devices: unknown\n    Default: gpu; actual placement depends on the model.\n    GPU: Model-free device enumeration is unavailable for this runtime configuration.\n    Fix: Check GPU startup with the intended model and runtime.\n\nstable-diffusion  NOT INCLUDED\n    The optional image runtime is absent from this build.\n    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
   "json": {
     "schema_version": 1,
     "scope": "desktop_native_device_check",
@@ -21,7 +21,7 @@
       },
       {
         "name": "litert_lm",
-        "expected_release_tag": "v0.21.0-4",
+        "expected_release_tag": "v0.21.0-5",
         "publication": "published",
         "loaded_version": "unknown",
         "native_loading": "checked"
