@@ -130,10 +130,19 @@ Saved metadata can override either bound on some of these types.
 Load `LFM3-VL-2B-Q4_K_M.gguf` with
 `mmproj-LFM3-VL-2B-Q8_0.gguf` from the same Liquid AI release. Pass the
 projector in `LlamaModel`, check `await engine.supportsVision`, and send the
-still image as `LlamaImageContent` in a user message. Qualified on macOS
-arm64 CPU with llamadart-native v1.1.1-5 and `enableThinking: false`. In the
-newspaper check, the default thinking mode used all 256 generated tokens
-before producing a visible answer.
+still image as `LlamaImageContent` in a user message. For OCR with a small
+token budget, set `enableThinking: false`. Qualified on macOS arm64 CPU
+and Metal with llamadart-native v1.3.0.
+[Model and projector revisions](../maintainers/feature-validation#native-lfm3-chat).
+
+### LFM3-Omni
+
+Load `LFM3-Omni-2B-Q4_K_M.gguf` with its matching
+`mmproj-LFM3-Omni-2B-Q8_0.gguf` and check `supportsVision` or `supportsAudio`
+before sending media. Send a still image with `LlamaImageContent`, or pair
+`LlamaAudioContent` containing WAV bytes with the text `Perform ASR in English.`
+for transcription. Both passed on macOS arm64 CPU and Metal with
+llamadart-native v1.3.0.
 [Model and projector revisions](../maintainers/feature-validation#native-lfm3-chat).
 
 ### Inkling 2
