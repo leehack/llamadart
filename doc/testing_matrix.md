@@ -182,7 +182,7 @@ Pick targeted rows based on the touched surface:
 | Speech-to-text API or adapter | `speech-to-text-smoke`, `speech-to-text-stream-smoke`, `web-speech-to-text-smoke`, plus `litert-lm-asr-smoke` and `litert-lm-asr-preservation` for the dedicated LiteRT-LM streaming engine |
 | Opt-in Qwen3-ASR windowed live PCM | `speech-to-text-windowed-smoke`, including quiet-noise tails, reduced-gain speech, a 300 s sustained stream, and absolute WER against the vendored [LibriSpeech dev-clean `1272-128104-0000` clip and official transcript](../test/fixtures/librispeech_dev_clean/README.md) |
 | Physical macOS microphone through the Dart speech SDK | [`macos-mic-asr`](#macos-physical-microphone-asr) |
-| Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
+| Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Gradium Phonon, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
 | IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter`, `image-ip-adapter-plus` |
@@ -677,6 +677,8 @@ LLAMADART_TTS_CHATTERBOX_MULTILINGUAL_MODEL_PATH=/path/to/chatterbox-Q8_0.gguf \
 LLAMADART_TTS_CHATTERBOX_MULTILINGUAL_MMPROJ_PATH=/path/to/mmproj-chatterbox-F16.gguf \
 LLAMADART_TTS_POCKET_MODEL_PATH=/path/to/pocket-tts-english.gguf \
 LLAMADART_TTS_POCKET_MMPROJ_PATH=/path/to/mmproj-pocket-tts-english.gguf \
+LLAMADART_TTS_PHONON_MODEL_PATH=/path/to/phonon-31m-en-Q8_0.gguf \
+LLAMADART_TTS_PHONON_MMPROJ_PATH=/path/to/mmproj-phonon-31m-en-F32.gguf \
 LLAMADART_TTS_KOKORO_MODEL_PATH=/path/to/Kokoro-82M-F32.gguf \
 LLAMADART_TTS_KOKORO_MMPROJ_PATH=/path/to/mmproj-Kokoro-82M-F16.gguf \
 LLAMADART_TTS_VOXCPM2_MODEL_PATH=/path/to/VoxCPM2-Q8_0.gguf \

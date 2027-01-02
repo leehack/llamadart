@@ -1851,8 +1851,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Run typed native LFM3-Audio, Soprano, Chatterbox, Pocket TTS, '
-          'Kokoro and VoxCPM2 synthesis with voices, speaker references, languages, '
-          'refusals, seed repeats and an ASR round trip, for each model whose '
+          'Gradium Phonon, Kokoro and VoxCPM2 synthesis with voices, speaker '
+          'references, languages, refusals, seed repeats and an ASR round trip '
+          'for each model whose '
           'LLAMADART_TTS_<MODEL>_MODEL_PATH and _MMPROJ_PATH are set.',
       requiresDevice: false,
       stepsBuilder: (context) => [

@@ -1,7 +1,7 @@
 ---
 title: On-device text to speech
 sidebar_label: Text to speech
-description: Generate complete PCM and WAV audio with the experimental typed llama.cpp text-to-speech API (Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2) on native and WebGPU runtimes.
+description: Generate complete PCM and WAV audio with the experimental typed llama.cpp text-to-speech API (Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Gradium Phonon, Kokoro, VoxCPM2) on native and WebGPU runtimes.
 ---
 
 `TextToSpeechEngine` is the typed API for speech synthesis. It is separate from
@@ -11,15 +11,15 @@ progress, cancellation, and output buffering are not chat-token semantics.
 Text to speech is experimental and deliberately narrow. It supports
 Qwen3-TTS through native llama.cpp or WebGPU (pinned bridge assets), and
 LFM3-Audio, Soprano, Chatterbox Turbo, Chatterbox Multilingual, Pocket TTS,
-Kokoro and VoxCPM2 through native llama.cpp, each with the matching
-audio-generation projector. It reports prompt/frame progress, then returns one
-complete mono float32 PCM buffer. It does not stream playable audio chunks yet.
+Gradium Phonon, Kokoro and VoxCPM2 through native llama.cpp, each with the
+matching audio-generation projector. It returns a complete mono float32 PCM
+buffer. See [Streaming audio](#streaming-audio) for models that also emit chunks.
 
 ## Current support matrix
 
 | Runtime | Typed `TextToSpeechEngine` | Output |
 | --- | --- | --- |
-| Native llama.cpp / GGUF | Experimental Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2 adapters | Complete float32 PCM; WAV helper |
+| Native llama.cpp / GGUF | Experimental Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS (also drives Phonon), Kokoro and VoxCPM2 adapters | Complete float32 PCM; WAV helper |
 | WebGPU / GGUF | Experimental Qwen3-TTS adapter (pinned bridge assets) | Complete float32 PCM; WAV helper |
 | Native LiteRT-LM / `.litertlm` | Unsupported by the pinned native artifact | None |
 | LiteRT-LM Web | Unsupported | None |
@@ -41,12 +41,15 @@ takes, and a request that asks for anything else throws before synthesis.
 | Chatterbox Turbo | `ChatterboxTtsAdapter` | 24 kHz | No | `default` | Yes | Request settings |
 | Chatterbox Multilingual | `ChatterboxTtsAdapter` | 24 kHz | Code such as `fr`, not validated | `default` | Yes | Request settings |
 | Pocket TTS | `PocketTtsAdapter` | 24 kHz | No (the weights' language) | The projector's, such as 25 in the Kyutai English pack | Only with a voice encoder | The weights' own; request settings are validated, unused |
+| Gradium Phonon | `PocketTtsAdapter` | 24 kHz | No (use the English pair below) | `default`, plus voices bundled at conversion | No | The decoder's; request sampling settings are validated, unused |
 | Kokoro | `KokoroTtsAdapter` | 24 kHz | `en-us`, `en-gb` | 54, from `af_heart` (default) | No | None; request settings are validated, unused |
 | VoxCPM2 | `VoxCpm2TtsAdapter` | 48 kHz | No (the text's language) | None; a text prefix designs the voice | Only with the speaker encoder | Flow noise seeded by `seed`; request settings are validated, unused |
 
 LFM3-Audio and Soprano need native llama.cpp from llamadart-native v0.8.0, the
 release that added the model-type opt-in (`llama_dart_tts_init_ext`).
-Chatterbox and Pocket TTS need v0.9.0, and Kokoro and VoxCPM2 need v1.1.1-2.
+Chatterbox and Pocket TTS need v0.9.0, Kokoro and VoxCPM2 need v1.1.1-2,
+and Phonon needs v1.2.0. Use the [pinned runtime](../platforms/support-matrix#pinned-runtimes)
+with this version of llamadart.
 Qwen3-TTS can still run with an older custom llama.cpp runtime that supports
 it. For a model the runtime cannot drive, `load` throws
 `LlamaUnsupportedException` naming the required release before loading any
@@ -246,6 +249,48 @@ encoder, which that pack lacks. The language is that of the weights. It
 samples with the weights' own settings, so `topK`, `topP`, `minP` and
 `temperature` are validated but unused; `seed` seeds the decoder. Long text is
 split into chunks that all count towards `maxFrames`.
+
+### Gradium Phonon
+
+Use `PocketTtsAdapter` with the Apache-2.0
+[`ggml-org/phonon-31m-en-GGUF` pair](https://huggingface.co/ggml-org/phonon-31m-en-GGUF/tree/8e2aca74d1f70b94c857595ef798f9d22b599cdb):
+`phonon-31m-en-Q8_0.gguf` and `mmproj-phonon-31m-en-F32.gguf` (94 MB together).
+The pair ships one voice, `default`, and streams 24 kHz mono PCM. It was
+verified on macOS arm64 with CPU and Metal using native v1.3.0. This version
+of llamadart refuses older native builds during runtime admission.
+
+```dart
+final synthesizer = await TextToSpeechEngine.load(
+  TextToSpeechModel(
+    ModelSource.path('/path/to/phonon-31m-en-Q8_0.gguf'),
+    projector: ModelSource.path('/path/to/mmproj-phonon-31m-en-F32.gguf'),
+    adapter: const PocketTtsAdapter(),
+  ),
+);
+final result = await synthesizer.synthesizeOnce(
+  const TextToSpeechRequest(text: 'The weather is sunny today.'),
+);
+await synthesizer.dispose();
+```
+
+Phonon takes no speaker reference or request language. Spell out numbers,
+dates and symbols in the text you send. To add a predefined voice, download
+the [English source checkpoint](https://huggingface.co/gradium/phonon-31m-en),
+place a compatible [voice file](https://huggingface.co/gradium/phonon-voices)
+in its `voices/` directory as `<name>.safetensors`, and run the v1.3.0
+llama.cpp converter from its checkout:
+
+```bash
+python convert_hf_to_gguf.py /path/to/phonon-31m-en --outtype q8_0 --outfile phonon-31m-en-Q8_0.gguf
+python convert_hf_to_gguf.py /path/to/phonon-31m-en --mmproj --outtype f32 --outfile mmproj-phonon-31m-en-F32.gguf
+```
+
+The native v1.3.0 wrapper does not render the Phonon `tts` template that adds
+Japanese spacing. Its helper does include sentence splitting on CJK,
+Devanagari and Arabic punctuation. The
+[Japanese](https://huggingface.co/gradium/phonon-40m-ja) and
+[multilingual](https://huggingface.co/gradium/phonon-40m-multilingual)
+checkpoints are gated and licensed CC BY-NC 4.0.
 
 ### Kokoro
 
@@ -495,6 +540,7 @@ the final event, about twice the audio, when `streamAudio` is true).
 | --- | --- | --- |
 | Qwen3-TTS | Yes | 72 frames, about 5.76 s of audio; shorter speech arrives as one chunk at the end |
 | Pocket TTS | Yes | 8 frames, about 0.64 s |
+| Gradium Phonon | Yes | 8 frames, about 0.64 s |
 | LFM3-Audio | Yes | 1 frame, about 0.08 s |
 | VoxCPM2 | Yes, with llamadart-native `v1.1.1-6` or later | 2 frames, about 0.32 s; streamed and plain PCM are identical for the same seed |
 | Soprano, Chatterbox, Kokoro | No | Decode the whole utterance at the end |
@@ -513,9 +559,11 @@ The [chat app](../examples/chat-app) has a Qwen3-TTS mode built on this API.
   output backpressure are unavailable, and incremental chunks need
   `streamAudio` on a supporting native runtime (see
   [Streaming audio](#streaming-audio)).
-- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 and llama.cpp audio
-  generation are experimental. The models other than Qwen3-TTS were checked on
-  macOS arm64 (CPU) with an ASR round trip, and VoxCPM2 on Metal only. Kokoro
+- Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Gradium Phonon,
+  Kokoro, VoxCPM2 and llama.cpp audio generation are experimental. On macOS
+  arm64, LFM3-Audio, Soprano, Chatterbox, Pocket TTS and Kokoro were checked
+  on CPU with an ASR round trip. Gradium Phonon 31M English was checked on
+  CPU and Metal with an ASR round trip, and VoxCPM2 was checked on Metal. Kokoro
   (CPU and Vulkan) and VoxCPM2's default voice (CPU and Vulkan) were also
   checked on an Android arm64 Pixel 9 Pro, the CPU paths with llamadart-native
   v1.1.1-2 and v1.1.1-4 and the Vulkan paths with v1.1.1-4

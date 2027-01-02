@@ -132,6 +132,15 @@ const _specs = <_Spec>[
     streamsAudio: true,
   ),
   _Spec(
+    name: 'Gradium Phonon',
+    key: 'PHONON',
+    adapter: PocketTtsAdapter(),
+    sampleRateHz: 24000,
+    voices: ['default'],
+    defaultIsFirstVoice: true,
+    streamsAudio: true,
+  ),
+  _Spec(
     name: 'Kokoro',
     key: 'KOKORO',
     adapter: KokoroTtsAdapter(),
