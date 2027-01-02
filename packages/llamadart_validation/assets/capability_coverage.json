@@ -654,6 +654,16 @@
     },
     {
       "surfaces": [
+        "matrix:Microsoft BitNet b1.58 2B4T text chat"
+      ],
+      "exemption": {
+        "id": "bitnet-2b4t-native-chat",
+        "issue": "https://github.com/leehack/llamadart-native/issues/387",
+        "reason": "The default packs use other model families. The local-only bitnet_native_chat_e2e_test.dart uses the converted 2B4T TQ2_0 GGUF on macOS arm64 CPU and Metal to check chat rendering, greedy answers and natural generation termination. A metadata-stripped copy demonstrates the degradation in older GGUFs."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Apertus v1.5 text chat"
       ],
       "exemption": {

@@ -152,6 +152,48 @@ LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
   --plain-name LFM3-VL-2B test/e2e/backends/lfm3_native_chat_e2e_test.dart
 ```
 
+## Native BitNet b1.58 2B4T text chat
+
+The local-only `bitnet_native_chat_e2e_test.dart` suite uses llamadart-native
+v1.3.0 ([llama.cpp `f1abd29b`](https://github.com/ggml-org/llama.cpp/tree/f1abd29bce8675f9c57a8d970e8a520b37f87b2a))
+on macOS arm64 CPU (two threads) and Metal. The tested conversion uses
+[Microsoft's MIT-licensed 2B4T checkpoint at `04c3b9ad`](https://huggingface.co/microsoft/bitnet-b1.58-2B-4T/tree/04c3b9ad9361b824064a1f25ea60a8be9599b127).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `model.safetensors` | `8143ae115ed6babe5e5ada8fb8c5b769d8f417802b2db042ad98b4f7ed73975b` |
+| `bitnet-2b4t-v130-tq2_0.gguf` | `60cd134710c92d0ef9de4beb3b7a0c45e1ffa424c720ebb5ce0d495bd00c1760` |
+| `bitnet-2b4t-stripped-tq2_0.gguf` | `fae1250760c564fa6a2bf0905ac20fd18a9a29f160ba9d88f9d406cecbf587c1` |
+
+From the llama.cpp checkout at the pinned revision, with the converter's
+Python dependencies installed:
+
+```bash
+python convert_hf_to_gguf.py /models/bitnet-hf --outtype tq2_0 \
+  --outfile /models/bitnet-2b4t-v130-tq2_0.gguf
+PYTHONPATH=gguf-py python gguf-py/gguf/scripts/gguf_new_metadata.py --force \
+  --remove-metadata bitnet.hidden_activation \
+  /models/bitnet-2b4t-v130-tq2_0.gguf /models/bitnet-2b4t-stripped-tq2_0.gguf
+```
+
+Both backends rendered the expected prompts and finished naturally on
+geography, arithmetic, prime numbers and a short prose answer. The three
+short answers matched token for token. Removing `bitnet.hidden_activation`
+from the same weights produced an incorrect prime list and hit the token
+limit on the geography and prose prompts.
+
+From the llamadart checkout:
+
+```bash
+for backend in cpu metal; do
+  LLAMADART_BITNET_BACKEND="$backend" \
+  LLAMADART_BITNET_MODEL=/models/bitnet-2b4t-v130-tq2_0.gguf \
+  LLAMADART_BITNET_STALE_MODEL=/models/bitnet-2b4t-stripped-tq2_0.gguf \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+    test/e2e/backends/bitnet_native_chat_e2e_test.dart
+done
+```
+
 ## Native Apertus v1.5 text chat
 
 The [local-only Apertus suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/apertus15_native_chat_e2e_test.dart)

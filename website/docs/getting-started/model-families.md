@@ -128,6 +128,12 @@ Key format-specific behavior and exceptions:
   `<think>`, Gemma 4's thought channel, or Mistral's `[THINK]`, the parser
   returns reasoning separately from the reply. See
   [Text generation and streaming](../guides/generation-and-streaming).
+- **Microsoft BitNet b1.58 2B4T:** Text chat was qualified on macOS arm64 CPU
+  and Metal with llamadart-native v1.3.0. Convert the Microsoft checkpoint
+  with llama.cpp v1.3.0 or newer and make sure the GGUF includes
+  `bitnet.hidden_activation=relu2`. Reconvert older 2B4T GGUFs that lack this
+  metadata. Microsoft's `ggml-model-i2_s.gguf` requires its own fork and does
+  not load in llamadart. [Conversion and test cases](../maintainers/feature-validation#native-bitnet-b158-2b4t-text-chat).
 - **Apertus v1.5:** The 8B Q4_K_M text GGUF passed chat with thinking on and
   off, streamed legacy tool calls, and stop-token and output-vocabulary
   checks on macOS arm64 CPU and Metal. The 70B checkpoint and browser
