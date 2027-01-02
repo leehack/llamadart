@@ -238,8 +238,8 @@ description: >-
   set `chatTemplateKwargs: {'reasoning_effort': 'low'}` for low effort, or
   use `high` (the default) or `xhigh`. Use `enableThinking: false` to turn
   thinking off. The template rejects `reasoning_effort: off` with thinking enabled.
-- LFM3-1.7B Q4_K_M produced a parsed `get_weather` call with a legacy
-  `ToolParam` declaration on macOS arm64 CPU with llamadart-native v1.1.1-5.
+- LFM3-1.7B, VL-2B and Omni-2B Q4_K_M passed XML tool calls with `ToolParam`
+  on macOS arm64 CPU and Metal with llamadart-native v1.3.0.
   LFM3's embedded template opens `<think>` by default. Set
   `enableThinking: false` to close the thought in the prompt. A stray
   `</think>` from the model can still appear in the reply, as in llama-server.

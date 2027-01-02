@@ -644,12 +644,22 @@
     },
     {
       "surfaces": [
-        "matrix:LFM3 text and still-image chat"
+        "matrix:LFM3 text, vision and Omni chat"
       ],
       "exemption": {
         "id": "lfm3-native-chat",
         "issue": "https://github.com/leehack/llamadart/issues/1616",
-        "reason": "The existing packs use other model families. The local-only lfm3_native_chat_e2e_test.dart pins LiquidAI's LFM3-1.7B and LFM3-VL-2B Q4_K_M model bytes and the matching Q8_0 projector. It checks text, thinking, XML tool parsing, JSON-schema output, image OCR and refusal without the projector on the native CPU path."
+        "reason": "The default packs use other model families. The local-only lfm3_native_chat_e2e_test.dart pins the LFM3-1.7B, LFM3-VL-2B and LFM3-Omni-2B Q4_K_M models and matching Q8_0 projectors. It covers text, thinking, XML tools, JSON-schema output, OCR, Omni English ASR and refusal without a projector on macOS arm64 CPU and Metal with llamadart-native v1.3.0."
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:Microsoft BitNet b1.58 2B4T text chat"
+      ],
+      "exemption": {
+        "id": "bitnet-2b4t-native-chat",
+        "issue": "https://github.com/leehack/llamadart-native/issues/387",
+        "reason": "The default packs use other model families. The local-only bitnet_native_chat_e2e_test.dart uses the converted 2B4T TQ2_0 GGUF on macOS arm64 CPU and Metal to check chat rendering, greedy answers and natural generation termination. A metadata-stripped copy demonstrates the degradation in older GGUFs."
       }
     },
     {

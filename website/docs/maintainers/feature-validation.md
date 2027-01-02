@@ -109,47 +109,99 @@ for model hashes and the repetition procedure.
 ## Native LFM3 chat
 
 The [local-only LFM3 suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/lfm3_native_chat_e2e_test.dart)
-runs on the native llama.cpp worker with the embedded chat templates. The
-qualification used a Mac with an M4 Max (macOS 27.2.1 arm64) and
-[llamadart-native v1.1.1-5](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-5)
-with llama.cpp `1579b025`. The engine reported CPU. Both decode and batch
-used two threads, context was 4096, and sampling used temperature 0, repeat
-penalty 1.0, seed 1, and at most 256 generated tokens.
+runs on macOS arm64 CPU and Metal with
+[llamadart-native v1.3.0](https://github.com/leehack/llamadart-native/releases/tag/v1.3.0)
+(llama.cpp `f1abd29b`). The test host was an Apple M4 Max on macOS 27.2.1.
+The suite uses two decode and batch threads, a 4096-token context, greedy
+decoding and a 256-token output budget.
 
 | Input | Published revision | SHA-256 |
 | --- | --- | --- |
 | `LFM3-1.7B-Q4_K_M.gguf` | [LiquidAI/LFM3-1.7B-GGUF at bad5729b](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/tree/bad5729bba61d076fff20d2548e62526665af215) | `3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4` |
 | `LFM3-VL-2B-Q4_K_M.gguf` | [LiquidAI/LFM3-VL-2B-GGUF at b36554cf](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/tree/b36554cfd35854b06429900131730cd80f092cdb) | `56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb` |
 | `mmproj-LFM3-VL-2B-Q8_0.gguf` | [Same VL-2B revision](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/b36554cfd35854b06429900131730cd80f092cdb/mmproj-LFM3-VL-2B-Q8_0.gguf) | `c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab` |
-| `test-1.jpeg` | [llama.cpp newspaper fixture at 1579b025](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/tools/mtmd/test-1.jpeg) | `2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3` |
+| `LFM3-Omni-2B-Q4_K_M.gguf` | [LiquidAI/LFM3-Omni-2B-GGUF at d508b88f08a5](https://huggingface.co/LiquidAI/LFM3-Omni-2B-GGUF/tree/d508b88f08a5) | `9f8d30e9d4fd7a9349d586e077988229b3ca0a0e4ad730897563d1eccc9893e2` |
+| `mmproj-LFM3-Omni-2B-Q8_0.gguf` | Same Omni-2B revision | `8a25f9d1931244429de404fccacfb7fb933970a36aa5688d2f5069f29c6b27b1` |
+| `test-1.jpeg` | [llama.cpp newspaper fixture at f1abd29b](https://github.com/ggml-org/llama.cpp/blob/f1abd29bce8675f9c57a8d970e8a520b37f87b2a/tools/mtmd/test-1.jpeg) | `2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3` |
+| `jfk.wav` | `packages/llamadart_validation/assets/speech/jfk.wav` | `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e` |
 
-On LFM3-1.7B, the default prompt opened `<think>` and the engine returned
-separate reasoning and the answer `42`. With thinking off, the prompt
-ended in `<think></think>` and the visible answer was
-`Paris</think>Paris`. The streaming and full-output parsers both read
-`get_weather` with `{"city":"Paris"}` from the generated XML. A separate
-JSON-schema request decoded to `{"capital":"Paris"}`. The same CPU
-settings and requests produced those answers on llama-server at `1579b025`.
+All three models generated a `get_weather` XML call parsed by the streaming
+and full-output parsers, and produced a schema-constrained JSON answer.
+LFM3-1.7B returned separate reasoning with its arithmetic answer.
+LFM3-VL-2B read the newspaper headline with thinking off. With default
+thinking it hit the 256-token limit before the headline. CPU output
+included the start of the visible answer after reasoning.
 
-LFM3-VL-2B read `MEN WALK ON MOON` from the newspaper fixture with thinking
-off. With default thinking, both runtimes reached the 256-token limit with
-reasoning and no visible answer. Unloading the projector cleared vision
-capability and the same image request threw `LlamaUnsupportedException`.
-Qualification is limited to these GGUFs and this CPU path. Omni remains tracked in
-[#1616](https://github.com/leehack/llamadart/issues/1616).
+LFM3-Omni-2B closed the default thought with empty reasoning. It read the
+headline and transcribed the English WAV with thinking on and off. The ASR
+check allows a sentence break or a comma between the two clauses.
+Unloading the projector cleared the vision capability on VL-2B and both
+vision and audio on Omni-2B. Subsequent requests for those media threw
+`LlamaUnsupportedException`. These models were qualified on macOS arm64 only.
 
-From the repository root, with the pinned SDK and local copies of the files:
+From the repository root with the pinned SDK and local copies of the GGUFs:
 
 ```bash
-LLAMADART_LFM3_MODEL=/models/LFM3-1.7B-Q4_K_M.gguf \
-  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
-  --plain-name LFM3-1.7B test/e2e/backends/lfm3_native_chat_e2e_test.dart
-
-LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
+for backend in cpu metal; do
+  LLAMADART_LFM3_BACKEND="$backend" \
+  LLAMADART_LFM3_MODEL=/models/LFM3-1.7B-Q4_K_M.gguf \
+  LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
   LLAMADART_LFM3_VL_MMPROJ=/models/mmproj-LFM3-VL-2B-Q8_0.gguf \
   LLAMADART_LFM3_VL_IMAGE=/fixtures/test-1.jpeg \
+  LLAMADART_LFM3_OMNI_MODEL=/models/LFM3-Omni-2B-Q4_K_M.gguf \
+  LLAMADART_LFM3_OMNI_MMPROJ=/models/mmproj-LFM3-Omni-2B-Q8_0.gguf \
+  LLAMADART_LFM3_OMNI_AUDIO=packages/llamadart_validation/assets/speech/jfk.wav \
   TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
-  --plain-name LFM3-VL-2B test/e2e/backends/lfm3_native_chat_e2e_test.dart
+    test/e2e/backends/lfm3_native_chat_e2e_test.dart
+done
+```
+
+## Native BitNet b1.58 2B4T text chat
+
+The local-only `bitnet_native_chat_e2e_test.dart` suite uses llamadart-native
+v1.3.0 ([llama.cpp `f1abd29b`](https://github.com/ggml-org/llama.cpp/tree/f1abd29bce8675f9c57a8d970e8a520b37f87b2a))
+on macOS arm64 CPU (two threads) and Metal. The tested conversion uses
+[Microsoft's MIT-licensed 2B4T checkpoint at `04c3b9ad`](https://huggingface.co/microsoft/bitnet-b1.58-2B-4T/tree/04c3b9ad9361b824064a1f25ea60a8be9599b127).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `model.safetensors` | `8143ae115ed6babe5e5ada8fb8c5b769d8f417802b2db042ad98b4f7ed73975b` |
+| `bitnet-2b4t-v130-tq2_0.gguf` | `60cd134710c92d0ef9de4beb3b7a0c45e1ffa424c720ebb5ce0d495bd00c1760` |
+| `bitnet-2b4t-stripped-tq2_0.gguf` | `fae1250760c564fa6a2bf0905ac20fd18a9a29f160ba9d88f9d406cecbf587c1` |
+
+For these hashes, download `model.safetensors`, `config.json`,
+`tokenizer.json`, `tokenizer_config.json`, `generation_config.json` and
+`special_tokens_map.json` from the pinned checkpoint into an empty
+`/models/bitnet-hf` directory. Including the model card changes the GGUF
+metadata and hashes. The tensors stay identical.
+
+From the pinned llama.cpp checkout with the converter's Python dependencies
+installed:
+
+```bash
+python convert_hf_to_gguf.py /models/bitnet-hf --outtype tq2_0 \
+  --outfile /models/bitnet-2b4t-v130-tq2_0.gguf
+PYTHONPATH=gguf-py python gguf-py/gguf/scripts/gguf_new_metadata.py --force \
+  --remove-metadata bitnet.hidden_activation \
+  /models/bitnet-2b4t-v130-tq2_0.gguf /models/bitnet-2b4t-stripped-tq2_0.gguf
+```
+
+Both backends rendered the expected prompts and finished naturally on
+geography, arithmetic, prime numbers and a short prose answer. The three
+short answers matched token for token. Removing `bitnet.hidden_activation`
+from the same weights produced an incorrect prime list and hit the token
+limit on the geography and prose prompts.
+
+From the llamadart checkout:
+
+```bash
+for backend in cpu metal; do
+  LLAMADART_BITNET_BACKEND="$backend" \
+  LLAMADART_BITNET_MODEL=/models/bitnet-2b4t-v130-tq2_0.gguf \
+  LLAMADART_BITNET_STALE_MODEL=/models/bitnet-2b4t-stripped-tq2_0.gguf \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+    test/e2e/backends/bitnet_native_chat_e2e_test.dart
+done
 ```
 
 ## Native Apertus v1.5 text chat

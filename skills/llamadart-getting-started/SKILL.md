@@ -118,10 +118,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   `listGpuDevices(probeBackends: ...)` to query remote memory. RPC is unencrypted
   and unauthenticated. A dropped worker aborts the app. A stalled worker can block
   cancellation, disposal and exit indefinitely. Dispose before stopping workers.
-- Native llama.cpp on Linux skips unavailable Vulkan under `auto`. Explicit
-  Vulkan throws `LlamaUnsupportedException`. Opt-in listing skips an unavailable
-  module. Install a Vulkan driver and ICD or choose `auto` or `cpu`. The loader
-  probe covers discovery only.
+- On Linux, native llama.cpp skips an unavailable Vulkan module under `auto`
+  and opt-in listing. Explicit Vulkan throws `LlamaUnsupportedException`.
+  Install a Vulkan driver and ICD or choose `auto` or `cpu`. The probe covers discovery only.
+- BitNet b1.58 2B4T TQ2_0 passed on macOS arm64 CPU and Metal. Use llamadart-native v1.3.0+.
+  Convert with llama.cpp v1.3.0+. Reconvert GGUFs missing `bitnet.hidden_activation=relu2`.
 - Prefer GGUF / llama.cpp unless the model only ships as `.litertlm`. Only
   llama.cpp supports embeddings, grammar-constrained and structured JSON output,
   runtime LoRA, KV-cache state persistence, next-token scores and external
@@ -132,8 +133,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   extension or `getBackendName()` text. Native thinking-budget support requires
   the runtime's reasoning-budget export. `supportsThinkingBudget` describes
   basic support. Multiple end sequences for Qwen3-Coder XML, K2 Horizon and
-  Ling 3 need llamadart-native
-  `v1.0.0-4` or WebGPU assets `v0.1.87+` with
+  Ling 3 need llamadart-native `v1.0.0-4` or WebGPU assets `v0.1.87+` with
   `thinkingBudgetMultiEnd`. Native `mtp` stays advertised for
   external drafts; in-file MTP needs an MTP head and `loadMtp: true`. Other
   draft strategies need `draftModel` or throw `LlamaArgumentException` at start.
