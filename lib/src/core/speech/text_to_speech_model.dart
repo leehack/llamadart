@@ -222,6 +222,14 @@ class ChatterboxTtsAdapter extends TextToSpeechAdapter {
 /// validated but unused, and `seed` seeds the flow decoder. Long text is
 /// split into chunks that all count towards `maxFrames`. Output is 24 kHz
 /// mono PCM. Needs llamadart-native v0.9.0 or later.
+///
+/// Gradium Phonon uses this adapter and needs llamadart-native v1.2.0 or
+/// later. The Apache-2.0 `ggml-org/phonon-31m-en-GGUF` pair includes the
+/// `default` voice. Conversion can bundle more voices from
+/// `gradium/phonon-voices`. Phonon streams 24 kHz mono PCM and takes no
+/// speaker reference. Pass text in spoken form. Native v1.3.0 adds sentence
+/// splitting on CJK, Devanagari and Arabic punctuation, but the wrapper does
+/// not apply the Japanese spacing template.
 class PocketTtsAdapter extends TextToSpeechAdapter {
   /// Creates the Pocket TTS adapter.
   const PocketTtsAdapter();

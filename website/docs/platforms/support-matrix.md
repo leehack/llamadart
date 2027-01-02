@@ -58,6 +58,10 @@ stream, VoxCPM2 streams from `v1.1.1-6`, Soprano, Chatterbox and Kokoro do not,
 and Web refuses
 ([details](../guides/text-to-speech#streaming-audio)).
 
+[Gradium Phonon 31M English](../guides/text-to-speech#gradium-phonon) also
+streams through `PocketTtsAdapter`. It needs llamadart-native v1.2.0 or later.
+Qualification covers macOS arm64 CPU and Metal on native v1.3.0.
+
 With the pinned bridge assets, Web speech-to-text and text-to-speech
 cancellation is request-scoped, including queued STT generation and TTS startup
 awaiting a capability probe.

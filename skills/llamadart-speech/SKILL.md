@@ -139,10 +139,10 @@ description: >-
     settings apply. Turbo takes no language. Multilingual takes a code such as
     `fr` (unvalidated) and needs `ModelParams(maxParallelSequences: 2)`, else
     it is reported unsupported. 24 kHz.
-  - Pocket TTS: `PocketTtsAdapter`; the projector's voices (25 in the Kyutai
-    English pack, first is the default); no language; speaker reference only
-    with a voice-encoder projector; request sampling validated but unused.
-    24 kHz.
+  - Pocket TTS and Phonon: `PocketTtsAdapter`, 24 kHz. First projector voice by default (25 in the Kyutai English pack). No request language.
+    Pocket TTS needs a voice encoder for speaker references. Sampling is validated but unused.
+    Gradium Phonon 31M English needs native v1.2.0+. Its Apache-2.0 `ggml-org/phonon-31m-en-GGUF` pair streams PCM with `default`. Conversion can bundle more voices.
+    Pass spoken-form text to Phonon. It takes no speaker reference. The v1.3.0 wrapper skips its Japanese spacing template.
   - Kokoro: `KokoroTtsAdapter`; English only: `language` is `en-us` (or
     `en`) or `en-gb`, anything else throws `LlamaTextToSpeechException`; 54
     voices, `af_heart` default, and only the `a*` and `b*` voices take plain

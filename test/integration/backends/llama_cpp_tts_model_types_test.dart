@@ -177,6 +177,31 @@ void main() {
       expect(pocket.model, BackendTextToSpeechModel.pocketTts);
     });
 
+    test(
+      'reports the Gradium Phonon projector through the Pocket TTS adapter',
+      () {
+        h.runtimeTypes = 0xfe;
+        h.reportedType = _pocketTts;
+        h.reportedCapabilities = _voiceCapability | _streamingCapability;
+        h.voices = ['default'];
+
+        final capabilities = h.capabilities();
+
+        expect(capabilities.isSupported, isTrue, reason: capabilities.reason);
+        expect(
+          const PocketTtsAdapter().supportsModel(capabilities.model),
+          isTrue,
+        );
+        expect(capabilities.sampleRateHz, 24000);
+        expect(capabilities.channelCount, 1);
+        expect(capabilities.supportsVoice, isTrue);
+        expect(capabilities.voices, ['default']);
+        expect(capabilities.supportsSpeakerReference, isFalse);
+        expect(capabilities.supportsLanguage, isFalse);
+        expect(capabilities.supportsIncrementalAudio, isTrue);
+      },
+    );
+
     test('accepts Kokoro with its language and voices', () {
       h.runtimeTypes = 0xfe;
       h.reportedType = _kokoro;
