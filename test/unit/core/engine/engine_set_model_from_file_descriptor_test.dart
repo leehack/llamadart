@@ -104,7 +104,14 @@ void main() {
     expect(engine.isReady, isTrue);
   });
 
-  test('dispose during descriptor loading skips context creation', () async {
+  test('dispose during descriptor loading skips context creation without '
+      'logging an error', () async {
+    final errors = <LlamaLogRecord>[];
+    addTearDown(LlamaLogging.configure);
+    await LlamaLogging.configure(
+      level: LlamaLogLevel.error,
+      handler: errors.add,
+    );
     final loadGate = Completer<void>();
     backend.loadDelay = loadGate.future;
 
@@ -131,6 +138,7 @@ void main() {
     expect(backend.disposeCalls, 1);
     expect(engine.isReady, isFalse);
     expect(engine.modelHandle, isNull);
+    expect(errors.map((record) => record.message), isEmpty);
   });
 
   test('forwards ComputeDevice.npu to a descriptor backend that accepts '

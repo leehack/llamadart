@@ -789,18 +789,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ) async {
     _ensureNotReady();
     LlamaLogger.instance.info('Loading model from a file descriptor');
+    var checkingLoadState = false;
     try {
       await backend.setLogLevel(LlamaLogging.nativeLevel);
       _cachedModelMetadata = null;
       _modelHandle = await (backend as BackendFileDescriptorModelLoad)
           .modelLoadFromFileDescriptor(fileDescriptor, modelParams, size: size);
+      checkingLoadState = true;
       _throwIfDisposedDuringLoad();
+      checkingLoadState = false;
       _contextHandle = await backend.contextCreate(_modelHandle!, modelParams);
       _modelChatTemplate = modelParams.chatTemplate;
       _isReady = true;
       LlamaLogger.instance.info('Model loaded from a file descriptor');
     } catch (e, stackTrace) {
       await _cleanupFailedLoadState();
+      if (checkingLoadState) rethrow;
       LlamaLogger.instance.error(
         'Failed to load a model from a file descriptor',
         e,
