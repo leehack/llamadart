@@ -323,7 +323,8 @@ void main() {
     ('v0.21.0-1', 'v0.20.2'),
     ('v0.21.0-2', 'v0.21.0-1'),
     ('v0.21.0-3', 'v0.21.0-2'),
-    ('v0.21.0-5', 'v0.21.0-3'),
+    ('v0.21.0-4', 'v0.21.0-3'),
+    ('v0.21.0-5', 'v0.21.0-4'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);
@@ -350,6 +351,7 @@ void main() {
           'v0.21.0-1',
           'v0.21.0-2',
           'v0.21.0-3',
+          'v0.21.0-4',
           'v0.21.0-5',
         }.contains(tag))
           'libGemmaModelConstraintProvider.so',

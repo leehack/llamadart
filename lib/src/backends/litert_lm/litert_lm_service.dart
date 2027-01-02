@@ -2464,6 +2464,8 @@ class LiteRtLmService {
     }
 
     final options = engineOptions(backend);
+    var cacheHintRuntimeDir = options.runtimeCacheDir;
+    String? cpuRetryFailure;
     late ({LiteRtLmRuntimeClientContract client, String? audioBackend}) engine;
     var engineBackend = backend;
     var created = false;
@@ -2490,6 +2492,7 @@ class LiteRtLmService {
           gpuError,
         );
         var cpuLockCancelled = false;
+        _LiteRtLmEngineOptions? attemptedCpuOptions;
         try {
           nativeCreationFailed = false;
           final cpuOptions = engineOptions(liteRtLmCpuBackend);
@@ -2506,9 +2509,18 @@ class LiteRtLmService {
               rethrow;
             }
           }
+          attemptedCpuOptions = cpuOptions;
           engine = await createEngine(liteRtLmCpuBackend, cpuOptions, null);
-        } catch (_) {
+        } catch (cpuError) {
           if (cpuLockCancelled) rethrow;
+          if (attemptedCpuOptions != null &&
+              gpuError is LiteRtLmEngineCreateError &&
+              gpuError.isGpuResourceLimit) {
+            cacheHintRuntimeDir = attemptedCpuOptions.runtimeCacheDir;
+            cpuRetryFailure = cpuError is LiteRtLmEngineCreateError
+                ? ' CPU retry failed: ${cpuError.message}'
+                : ' CPU retry failed.';
+          }
           Error.throwWithStackTrace(gpuError, gpuStackTrace);
         }
         engineBackend = liteRtLmCpuBackend;
@@ -2530,15 +2542,15 @@ class LiteRtLmService {
       // From LiteRT-LM v0.18 a cache directory the runtime cannot write fails
       // engine creation on every backend, with no reason reported.
       final String cacheHint;
-      if (error.isGpuBufferLimit) {
+      if (error.isGpuResourceLimit && cpuRetryFailure == null) {
         cacheHint = '';
       } else if (modelParams.liteRtLmCacheDir != null) {
         cacheHint =
             ' Engine creation also fails when the runtime cannot write '
             '${modelParamsTypeName(modelParams)}.'
             '${liteRtLmOptionName(modelParams, 'liteRtLmCacheDir')}.';
-      } else if (options.runtimeCacheDir != null &&
-          options.runtimeCacheDir != liteRtLmNoCacheDirectory) {
+      } else if (cacheHintRuntimeDir != null &&
+          cacheHintRuntimeDir != liteRtLmNoCacheDirectory) {
         cacheHint =
             ' Engine creation also fails when the runtime cannot write its '
             'cache directory; set LiteRtLmModelParams.cacheDir '
@@ -2551,8 +2563,12 @@ class LiteRtLmService {
       if (device != ComputeDevice.gpu &&
           device != ComputeDevice.npu &&
           !explicitNpu) {
+        final message = cpuRetryFailure == null
+            ? error.message
+            : 'LiteRT-LM could not create a GPU engine. '
+                  '${error.nativeError}$cpuRetryFailure';
         Error.throwWithStackTrace(
-          LlamaModelException('${error.message}$cacheHint'),
+          LlamaModelException('$message$cacheHint'),
           stackTrace,
         );
       }

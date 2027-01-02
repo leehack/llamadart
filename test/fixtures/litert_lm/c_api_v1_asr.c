@@ -38,6 +38,13 @@ LitertLmAsrStatus litert_lm_asr_engine_create(const LitertLmAsrConfig* c,LitertL
  *out=NULL;*error=NULL;asr_backend=c->backend;asr_threads=c->num_threads;asr_buffers=c->max_buffered_audio_milliseconds;asr_overlap=c->overlap_ratio;
  snprintf(asr_model,sizeof(asr_model),"%s",c->model_path);snprintf(asr_tokenizer,sizeof(asr_tokenizer),"%s",c->tokenizer_path);
  if(asr_fault==7)return LITERT_LM_ASR_STATUS_OK;
+ if(asr_fault==15){
+   *error=asr_string("Buffer with size - 155582464 bytes can not be created. "
+     "Max buffer size for this GPU - 134217728 bytes. Shape - "
+     "{bhwdc, {1, 1, 1, 1, 155582464}}, data type - uint8.; INT8 weights "
+     "tensor 2039 with shape [151936, 1, 1, 1024] is not supported on this WebGPU device.");
+   return LITERT_LM_ASR_STATUS_RESOURCE_EXHAUSTED;
+ }
  *out=calloc(1,sizeof(**out));asr_engines++;
  if(asr_fault==5)return asr_error(error,"fixture engine failure");
  return LITERT_LM_ASR_STATUS_OK;
