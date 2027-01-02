@@ -121,8 +121,8 @@ interface does not establish backend/model support; read `await engine.capabilit
 - On Linux, native llama.cpp skips an unavailable Vulkan module under `auto`
   and opt-in listing. Explicit Vulkan throws `LlamaUnsupportedException`.
   Install a Vulkan driver and ICD or choose `auto` or `cpu`. The probe covers discovery only.
-- BitNet b1.58 2B4T needs llamadart-native v1.3.0+ and a GGUF converted with
-  llama.cpp v1.3.0+. Reconvert GGUFs missing `bitnet.hidden_activation=relu2`.
+- BitNet b1.58 2B4T TQ2_0 passed on macOS arm64 CPU and Metal. Use llamadart-native v1.3.0+.
+  Convert with llama.cpp v1.3.0+. Reconvert GGUFs missing `bitnet.hidden_activation=relu2`.
 - Prefer GGUF / llama.cpp unless the model only ships as `.litertlm`. Only
   llama.cpp supports embeddings, grammar-constrained and structured JSON output,
   runtime LoRA, KV-cache state persistence, next-token scores and external

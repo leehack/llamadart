@@ -76,9 +76,11 @@ Key format-specific behavior and exceptions:
 - **LFM3:** LFM3-1.7B, VL-2B and Omni-2B Q4_K_M passed XML tool calls
   declared with `ToolParam` and JSON-schema responses on macOS arm64 CPU and
   Metal with llamadart-native v1.3.0. Thinking is enabled by default.
-  `enableThinking: false` closes the thought in the prompt. With matching
-  Q8_0 projectors, [VL-2B](../guides/multimodal#lfm3-vl) reads still images and
-  [Omni-2B](../guides/multimodal#lfm3-omni) reads images and transcribes English audio.
+  `enableThinking: false` closes the thought in the prompt. LFM3-1.7B can
+  still emit a stray `</think>` in the visible reply with thinking off.
+  With matching Q8_0 projectors, [VL-2B](../guides/multimodal#lfm3-vl) reads
+  still images and [Omni-2B](../guides/multimodal#lfm3-omni) reads images
+  and transcribes English audio.
 - **Harmony XML (Reflection Beam):** Templates with `<|constrain|>xml` and
   `rfl:parameter` are detected before GPT-OSS, as in `llama.cpp`. Chat and
   reasoning work; tool calling throws `LlamaUnsupportedException` until
@@ -127,9 +129,9 @@ Key format-specific behavior and exceptions:
   `<think>`, Gemma 4's thought channel, or Mistral's `[THINK]`, the parser
   returns reasoning separately from the reply. See
   [Text generation and streaming](../guides/generation-and-streaming).
-- **Microsoft BitNet b1.58 2B4T:** Text chat was qualified on macOS arm64 CPU
-  and Metal with llamadart-native v1.3.0. Convert the Microsoft checkpoint
-  with llama.cpp v1.3.0 or newer and make sure the GGUF includes
+- **Microsoft BitNet b1.58 2B4T:** Text chat was qualified only for TQ2_0
+  on macOS arm64 CPU and Metal with llamadart-native v1.3.0. Convert the
+  Microsoft checkpoint with llama.cpp v1.3.0 or newer and make sure the GGUF includes
   `bitnet.hidden_activation=relu2`. Reconvert older 2B4T GGUFs that lack this
   metadata. Microsoft's `ggml-model-i2_s.gguf` requires its own fork and does
   not load in llamadart. [Conversion and test cases](../maintainers/feature-validation#native-bitnet-b158-2b4t-text-chat).

@@ -169,8 +169,14 @@ on macOS arm64 CPU (two threads) and Metal. The tested conversion uses
 | `bitnet-2b4t-v130-tq2_0.gguf` | `60cd134710c92d0ef9de4beb3b7a0c45e1ffa424c720ebb5ce0d495bd00c1760` |
 | `bitnet-2b4t-stripped-tq2_0.gguf` | `fae1250760c564fa6a2bf0905ac20fd18a9a29f160ba9d88f9d406cecbf587c1` |
 
-From the llama.cpp checkout at the pinned revision, with the converter's
-Python dependencies installed:
+For these hashes, download `model.safetensors`, `config.json`,
+`tokenizer.json`, `tokenizer_config.json`, `generation_config.json` and
+`special_tokens_map.json` from the pinned checkpoint into an empty
+`/models/bitnet-hf` directory. Including the model card changes the GGUF
+metadata and hashes. The tensors stay identical.
+
+From the pinned llama.cpp checkout with the converter's Python dependencies
+installed:
 
 ```bash
 python convert_hf_to_gguf.py /models/bitnet-hf --outtype tq2_0 \
