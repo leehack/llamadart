@@ -62,8 +62,13 @@ void main() {
       const statusName = 'sd_dart_program_status_v1';
       const runName = 'sd_dart_run_image_program_v1';
       var status = 0;
+      var plusStatus = 5;
       final probe = NativeCallable<UnsignedInt Function(Int32)>.isolateLocal(
-        (int program) => program == 1 ? status : 1,
+        (int program) => switch (program) {
+          1 => status,
+          2 => plusStatus,
+          _ => 1,
+        },
         exceptionalReturn: 1,
       );
       addTearDown(probe.close);
@@ -72,6 +77,8 @@ void main() {
         ('v0.5.0-7', statusName, false),
         ('v0.5.0-7', runName, false),
         ('v0.5.0-7', '', true),
+        ('v0.5.0-8', '', true),
+        ('v0.5.0-9', '', true),
       ]) {
         final calls = resolveFakeStableDiffusionExports((name) {
           if (name == missing) throw ArgumentError.value(name);
@@ -83,6 +90,10 @@ void main() {
         expect(calls.generateImage, isNotNull);
         status = 0;
         expect(calls.supportsIpAdapterProgramV1, available);
+        plusStatus = 5;
+        expect(calls.supportsIpAdapterPlusProgramV1, isFalse);
+        plusStatus = 0;
+        expect(calls.supportsIpAdapterPlusProgramV1, available);
         status = 5;
         expect(calls.supportsIpAdapterProgramV1, isFalse);
       }

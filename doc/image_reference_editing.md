@@ -36,7 +36,7 @@ sigmas or LoRA. Size errors throw `LlamaImageGenerationException`.
 
 Use the SHA-256-pinned distilled model, encoder and standard VAE from
 [the weights table](image_flux2_klein.md#weights). Extract the published
-v0.5.0-8 macOS arm64 bundle with its `include/` and `lib/` directories.
+v0.5.0-9 macOS arm64 bundle with its `include/` and `lib/` directories.
 The scenario builds a standalone C++ oracle with that library and runs it
 before loading the Dart model. Both use synthetic 512×512 RGB references,
 seed 42 and two threads.
@@ -97,6 +97,10 @@ and Metal native load refused the decoder-only control with missing encoder
 tensors. That control retained the standard VAE's decoder weights and
 removed its encoder tensors.
 
+On the same M4 Max, the published v0.5.0-9 dylib reproduced all five RGB
+hashes in the table. The one- and two-reference edits also matched a new
+direct C++ run with that dylib.
+
 In the independent review's separate 1024×1024 run on an M4 Max, one
 reference took 36.6 s and four references took 127 s, with 5.6 GB peak
 process RSS. That run measured performance only and had no reference-program
@@ -104,7 +108,7 @@ comparison.
 
 ### Linux and Windows x64 Vulkan
 
-Use the v0.5.0-8 Vulkan archive and build
+Use the v0.5.0-9 Vulkan archive and build
 `image_flux2_klein_reference_native_reference.cpp` with the
 [ERNIE reference build flags](image_ernie.md#linux-and-windows-x64-vulkan).
 From `example/basic_app`, run
@@ -131,6 +135,11 @@ stable-diffusion-native v0.5.0-8 at
 `2a858e82272ec3594d9c69d379366632c34a5a5e` ([PR #3512](https://github.com/leehack/llamadart/pull/3512)).
 Default Dart and C++ RGB matched byte for byte for the one- and two-reference
 cases. The flash-off MAE is measured with one reference.
+
+The Vulkan image results carry forward to v0.5.0-9 without a Vulkan rerun.
+The Metal replay verified that the new backend-independent header check
+accepts the same hash-pinned VAE, the mapping change copies the same
+tensor bytes, and this recipe does not use the IP-Adapter program.
 
 | Host and driver | C++ / Dart wall time | Flash-off MAE, overall / worst tile | Peak VRAM |
 | --- | ---: | ---: | ---: |

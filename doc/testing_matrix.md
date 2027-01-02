@@ -185,7 +185,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
-| IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter` |
+| IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter`, `image-ip-adapter-plus` |
 | Reference-image model admission, request validation, order or lifecycle | `image-flux2-klein-reference-editing`, `image-reference-editing` |
 | ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
 | Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
@@ -2029,6 +2029,15 @@ admitted and untested. CPU runs took around 20 minutes and Vulkan runs about
 one minute. See [IP-Adapter qualification](image_ip_adapter.md) for model
 digests, measured parity, driver versions and reproduction commands.
 
+`image-ip-adapter-plus` uses the same backend options and checks with a
+Plus adapter and its direct native PPM. Set `LLAMADART_SD15_IP_ADAPTER_PLUS`
+alongside the classic adapter path so the test can verify switching across
+engine reloads. Use stable-diffusion-native v0.5.0-9 or later. The local
+IP-Adapter test allows up to 60 minutes for CPU runs. The
+[Plus qualification results](image_ip_adapter.md#plus-parity-on-linux-and-windows)
+record the tested revision, devices and drivers. Active exit during Plus
+was checked on Mac only.
+
 ### Bounded LoRA adapters
 
 `image-lora` checks an SD 1.x full-VAE checkpoint plus LoRA on macOS arm64
@@ -2082,7 +2091,8 @@ See [the pinned files and run command](image_ernie.md).
 ### Qwen Image 2.1 Turbo text-to-image
 
 `image-qwen-turbo` checks the Q8_0 checkpoint, Qwen3-VL-8B Q4_K_M encoder
-and BF16 VAE on macOS arm64 Metal. It compares 1024×1024 RGBA with direct
+and BF16 VAE on macOS arm64 Metal with stable-diffusion-native v0.5.0-7.
+It compares 1024×1024 RGBA with direct
 C++, including the ordinary eight-step schedule as a control. It checks
 same-seed replay, step-one cancellation, reuse and reload, along with typed
 refusals for incompatible components, dimensions and unsupported requests.

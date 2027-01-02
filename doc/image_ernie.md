@@ -7,8 +7,8 @@ runtime reports `Ernie Image`.
 
 ## Runtime and weights
 
-The [stable-diffusion-native v0.5.0-7](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-7)
-macOS arm64 bundle uses owner commit `6959c3bba27f6ae4fb15e52e3e6766878af4ae12`
+The [stable-diffusion-native v0.5.0-9](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-9)
+macOS arm64 bundle uses owner commit `d49497fad07b5628255e768f831ec84e5874db47`
 and stable-diffusion.cpp `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
 All three weight files are Apache 2.0.
 
@@ -83,7 +83,7 @@ for replay in repeat reuse reload; do
 done
 ```
 
-## Observed Metal run
+## Observed Metal run on v0.5.0-7
 
 Apple M4 Max with 64 GiB, macOS 27.2.1 (26B131), Dart 3.13.1 from Flutter
 3.47.1, and Metal `MTL0`. Both runs used two threads and seed 42. The
@@ -126,9 +126,12 @@ Missing LLM and VAE roles produced their respective diagnostic hints.
 Decoder mismatch coverage used unit fixtures. The optional real VAE and
 TAESD probes were unavailable.
 
+The v0.5.0-9 Dart replay on the same M4 Max reproduced both RGB hashes and
+the byte-identical 512×512 repeat, reuse and reload.
+
 ## Linux and Windows x64 Vulkan
 
-Use [v0.5.0-8](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-8)
+Use [v0.5.0-9](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-9)
 and the same weights and default model options. Select `[vulkan]` via
 `hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` in
 `example/basic_app/pubspec.yaml`. Use the same release archive for
@@ -169,6 +172,11 @@ Both sizes passed on stable-diffusion-native v0.5.0-8 at
 `2a858e82272ec3594d9c69d379366632c34a5a5e` ([PR #3512](https://github.com/leehack/llamadart/pull/3512)).
 Default Dart and direct C++ RGB matched exactly at 512×512 and 1024×1024
 on each host. The flash-off MAE is measured at 512×512.
+
+The Vulkan image results carry forward to v0.5.0-9 without a Vulkan rerun.
+The Metal replay verified that the new backend-independent header check
+accepts the same hash-pinned VAE, the mapping change copies the same
+tensor bytes, and this recipe does not use the IP-Adapter program.
 
 | Host and driver | C++ / Dart wall time | Flash-off MAE, overall / worst tile | Peak VRAM |
 | --- | ---: | ---: | ---: |

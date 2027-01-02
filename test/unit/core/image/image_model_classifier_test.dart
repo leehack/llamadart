@@ -273,10 +273,158 @@ void main() {
     );
   });
 
+  group('SD 1.5 IP-Adapter Plus', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    final vision = ImageModelHeaders.clipVision();
+    final adapter = ImageModelHeaders.ipAdapterPlus();
+
+    test('recognizes the Plus resampler in either component order', () async {
+      for (final files in [
+        [vision, checkpoint, adapter],
+        [adapter, vision, checkpoint],
+      ]) {
+        final assignment = await _assign(files);
+        expect(
+          assignment.roles[ImageModelRole.ipAdapter],
+          files.indexOf(adapter),
+        );
+        expect(assignment.ipAdapterPlus, isTrue);
+        expect(assignment.ipAdapterRecipeVerified, isTrue);
+      }
+    });
+
+    for (final latents in [
+      [768, 16],
+      [768, 16, 1],
+      [1, 16, 768],
+    ]) {
+      test('refuses Plus GGUF with stored latent shape $latents', () async {
+        await expectLater(
+          _assign([
+            checkpoint,
+            vision,
+            ImageModelHeaders.ipAdapterPlus(ggufLatents: latents),
+          ]),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              equals(
+                'IP-Adapter Plus (SD 1.5) does not support GGUF adapters. '
+                'Use the safetensors file.',
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
+    for (final (description, layers, valid) in [
+      ('exactly eight layers', [0, 1, 2, 3, 4, 5, 6, 7], true),
+      ('nine layers', [0, 1, 2, 3, 4, 5, 6, 7, 8], false),
+      ('a layer gap', [0, 2], false),
+    ]) {
+      test('validates the Plus layer sequence with $description', () async {
+        final result = _assign([
+          checkpoint,
+          vision,
+          ImageModelHeaders.ipAdapterPlus(layers: layers),
+        ]);
+        if (valid) {
+          expect((await result).ipAdapterRecipeVerified, isTrue);
+        } else {
+          await expectLater(result, throwsA(isA<LlamaUnsupportedException>()));
+        }
+      });
+    }
+
+    for (final (tensor, shape) in <(String, List<int>?)>[
+      ('proj_in.bias', [769]),
+      ('proj_out.weight', [768, 769]),
+      ('proj_out.bias', [769]),
+      ('norm_out.weight', [769]),
+      ('norm_out.bias', [769]),
+      ('layers.1.0.to_q.weight', [768, 769]),
+      ('layers.1.0.to_kv.weight', null),
+      ('layers.1.0.to_kv.weight', [1537, 768]),
+      ('layers.1.0.to_kv.weight', [1538, 768]),
+      ('layers.1.0.to_kv.weight', [1536, 769]),
+      ('layers.1.0.to_out.weight', [768, 769]),
+      ('layers.0.1.1.weight', null),
+      ('layers.1.1.1.weight', [3073, 768]),
+      ('layers.1.1.3.weight', [768, 3073]),
+      for (final norm in ['0.norm1', '0.norm2', '1.0'])
+        for (final param in ['weight', 'bias'])
+          ('layers.1.$norm.$param', [769]),
+    ]) {
+      test('refuses a malformed Plus $tensor with shape $shape', () async {
+        await expectLater(
+          _assign([
+            checkpoint,
+            vision,
+            ImageModelHeaders.ipAdapterPlus(
+              layers: [0, 1],
+              shapes: {tensor: shape},
+            ),
+          ]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      });
+    }
+
+    test('refuses malformed and non-SD 1.5 Plus adapters', () async {
+      for (final malformed in [
+        ImageModelHeaders.ipAdapterPlus(dim: 769),
+        ImageModelHeaders.ipAdapterPlus(width: 2048),
+        ImageModelHeaders.ipAdapterPlus(hidden: 1024),
+        ImageModelHeaders.ipAdapterPlus(layers: [1]),
+        ImageModelHeaders.ipAdapterPlus(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, vision, malformed]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+    });
+  });
+
   group('classic SD 1.5 IP-Adapter', () {
     final checkpoint = ImageModelHeaders.sd15Checkpoint();
     final vision = ImageModelHeaders.clipVision();
     final adapter = ImageModelHeaders.ipAdapter();
+
+    test('recognizes a classic F16 GGUF adapter', () async {
+      final assignment = await _assign([
+        checkpoint,
+        vision,
+        ImageModelHeaders.ipAdapter(gguf: true),
+      ]);
+      expect(assignment.roles[ImageModelRole.ipAdapter], 2);
+      expect(assignment.ipAdapterPlus, isFalse);
+      expect(assignment.ipAdapterRecipeVerified, isTrue);
+    });
+
+    test('names FaceID and suggests the supported adapter variants', () async {
+      await expectLater(
+        _assign([
+          checkpoint,
+          vision,
+          ImageModelHeaders.ipAdapter(
+            variantTensor: 'image_proj.proj.0.weight',
+          ),
+        ]),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            equals(
+              'IP-Adapter FaceID projections are unsupported. '
+              'Use a classic or Plus SD 1.5 IP-Adapter.',
+            ),
+          ),
+        ),
+      );
+    });
 
     test('assigns adapter and vision independently of file order', () async {
       final assignment = await _assign([vision, checkpoint, adapter]);
@@ -286,6 +434,7 @@ void main() {
         ImageModelRole.ipAdapter: 2,
       });
       expect(assignment.ipAdapterRecipeVerified, isTrue);
+      expect(assignment.ipAdapterPlus, isFalse);
       expect(
         (await _classify(ImageModelHeaders.mmproj)).kind,
         ImageModelFileKind.visionEncoder,

@@ -179,7 +179,8 @@ const _loseDeviceOnRequest = _hideDeviceLost + 1;
 const _ipProgram = _loseDeviceOnRequest + 1;
 const _ipAdapterWrongWidth = _ipProgram + 1;
 const _ipAdapterWrongHeight = _ipAdapterWrongWidth + 1;
-const _stateBytes = _ipAdapterWrongHeight + 1;
+const _ipPlusProgram = _ipAdapterWrongHeight + 1;
+const _stateBytes = _ipPlusProgram + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -224,8 +225,10 @@ final class FakeStableDiffusionRuntime {
   }
 
   /// Publishes a program whose compile probe returns [status].
-  void enableIpAdapterProgram({int status = 0}) =>
-      _state[_ipProgram] = status + 1;
+  void enableIpAdapterProgram({int status = 0, int? plusStatus}) {
+    _state[_ipProgram] = status + 1;
+    _state[_ipPlusProgram] = plusStatus == null ? 0 : plusStatus + 1;
+  }
 
   set ipAdapterWrongWidth(bool value) =>
       _state[_ipAdapterWrongWidth] = value ? 1 : 0;
@@ -1065,8 +1068,12 @@ final class _FakeCalls {
       imageProgram: _state[_ipProgram] == 0
           ? null
           : StableDiffusionImageProgramCalls(
-              programStatus: (program) =>
-                  program == 1 ? _state[_ipProgram] - 1 : 1,
+              programStatus: (program) => switch (program) {
+                1 => _state[_ipProgram] - 1,
+                2 when _state[_ipPlusProgram] != 0 =>
+                  _state[_ipPlusProgram] - 1,
+                _ => 1,
+              },
               runImageProgram: _runImageProgram,
             ),
       guardsAysModelFamily: _state[_previewEnabled] != 0,

@@ -4333,6 +4333,43 @@ dev_dependencies:
             expect(result.stderr, contains(key));
           }
         }
+        final plusArguments = [
+          '--scenario',
+          'image-ip-adapter-plus',
+          '--model-path',
+          model,
+          '--backend',
+          'metal',
+          '--dry-run',
+        ];
+        final missingPlus = await run(plusArguments);
+        expect(missingPlus.exitCode, 64);
+        expect(missingPlus.stderr, contains('LLAMADART_SD15_IP_ADAPTER_PLUS'));
+        final plusEnvironment = {
+          ...environment,
+          'LLAMADART_SD15_IP_ADAPTER_PLUS': fixture('plus.safetensors'),
+        };
+        final missingReference = await run(
+          plusArguments,
+          env: {...plusEnvironment}..remove('LLAMADART_IP_ADAPTER_NATIVE_RGB'),
+        );
+        expect(missingReference.exitCode, 64);
+        expect(
+          missingReference.stderr,
+          contains('LLAMADART_IP_ADAPTER_NATIVE_RGB'),
+        );
+        final plus = await run(plusArguments, env: plusEnvironment);
+        expect(plus.exitCode, 0);
+        expect(plus.stdout, contains('LLAMADART_IP_ADAPTER_VARIANT=plus'));
+        expect(
+          plus.stdout,
+          contains(plusEnvironment['LLAMADART_SD15_IP_ADAPTER_PLUS']!),
+        );
+        expect(
+          plus.stdout,
+          contains(environment['LLAMADART_IP_ADAPTER_NATIVE_RGB']!),
+        );
+
         for (final backend in ['cpu', 'metal', 'vulkan', 'auto', 'cuda']) {
           final result = await run([...arguments, '--backend', backend]);
           if (backend == 'auto' || backend == 'cuda') {

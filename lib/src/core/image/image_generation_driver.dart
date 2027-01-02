@@ -26,6 +26,9 @@ final class ImageGenerationSessionConfig {
   /// Header-verified files used only by the native IP-Adapter program.
   final ({String adapter, String vision})? ipAdapterFiles;
 
+  /// Whether the verified adapter uses the SD 1.5 Plus program.
+  final bool ipAdapterPlus;
+
   /// stable-diffusion.cpp backend assignment: a device (`cpu`, `gpu`),
   /// module assignments such as `gpu,te=cpu`, or `null` for the runtime
   /// default.
@@ -96,6 +99,7 @@ final class ImageGenerationSessionConfig {
   const ImageGenerationSessionConfig({
     required this.files,
     this.ipAdapterFiles,
+    this.ipAdapterPlus = false,
     required this.backend,
     required this.threads,
     this.prediction,

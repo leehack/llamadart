@@ -79,7 +79,7 @@ void main() {
         expect(report.runtimes.map((runtime) => runtime.expectedReleaseTag), [
           'v1.3.0',
           'v0.21.0-5',
-          'v0.5.0-8',
+          'v0.5.0-9',
         ]);
         expect(report.dartVersion, '3.13.1');
         expect(jsonEncode(report.toJson()), isNot(contains('private-user')));

@@ -888,11 +888,16 @@ void _checkClassicIpAdapter(
   bool gguf,
   String prefix,
 ) {
-  if (tensors.containsKey('${prefix}latents') ||
-      tensors.containsKey('${prefix}proj.0.weight')) {
+  if (tensors.containsKey('${prefix}proj.0.weight')) {
     throw LlamaUnsupportedException(
-      'IP-Adapter Plus and FaceID projections are unsupported. '
-      'Use a classic SD 1.5 IP-Adapter.',
+      'IP-Adapter FaceID projections are unsupported. '
+      'Use a classic or Plus SD 1.5 IP-Adapter.',
+    );
+  }
+  if (tensors.containsKey('${prefix}latents')) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter contains both classic and Plus projections. '
+      'Use a single SD 1.5 IP-Adapter.',
     );
   }
   final width = _imageVectorSize(tensors['${prefix}norm.weight']) ?? 0;
@@ -909,6 +914,83 @@ void _checkClassicIpAdapter(
       'and CLIP ViT-H/14 input width 1024.',
     );
   }
+  _checkIpAdapterWeights(tensors, gguf, prefix);
+}
+
+void _checkPlusIpAdapter(Map<String, ImageModelTensor> tensors, String prefix) {
+  final latents = tensors['${prefix}latents']!.shape;
+  final dim = switch (latents) {
+    [1, final int queries, final int width]
+        when queries > 0 && width > 0 && width % 64 == 0 =>
+      width,
+    _ => 0,
+  };
+  const contextWidth = 768;
+  bool vector(String name, int length) =>
+      _imageVectorSize(tensors['$prefix$name']) == length;
+  (int, int)? linear(String name) =>
+      _linearShape(tensors['$prefix$name'], false);
+  LlamaUnsupportedException incompatible() => LlamaUnsupportedException(
+    'IP-Adapter Plus needs an SD 1.5 resampler with text width 768 '
+    'and CLIP ViT-H/14 hidden width 1280.',
+  );
+
+  if (dim == 0 ||
+      linear('proj_in.weight') != (dim, 1280) ||
+      !vector('proj_in.bias', dim) ||
+      linear('proj_out.weight') != (contextWidth, dim) ||
+      !vector('proj_out.bias', contextWidth) ||
+      !vector('norm_out.weight', contextWidth) ||
+      !vector('norm_out.bias', contextWidth)) {
+    throw incompatible();
+  }
+
+  final feedForwardWidth = linear('layers.0.1.1.weight')?.$1 ?? 0;
+  var depth = 0;
+  while (tensors.containsKey('${prefix}layers.$depth.0.to_q.weight')) {
+    final layer = 'layers.$depth.';
+    final kv = linear('${layer}0.to_kv.weight');
+    // The owner program uses a fixed-size ggml graph for this resampler.
+    if (depth == 8 ||
+        feedForwardWidth <= 0 ||
+        linear('${layer}0.to_q.weight') != (dim, dim) ||
+        kv == null ||
+        kv.$1.isOdd ||
+        kv.$1 ~/ 2 != dim ||
+        kv.$2 != dim ||
+        linear('${layer}0.to_out.weight') != (dim, dim) ||
+        linear('${layer}1.1.weight') != (feedForwardWidth, dim) ||
+        linear('${layer}1.3.weight') != (dim, feedForwardWidth) ||
+        !['0.norm1', '0.norm2', '1.0'].every(
+          (name) =>
+              vector('$layer$name.weight', dim) &&
+              vector('$layer$name.bias', dim),
+        )) {
+      throw incompatible();
+    }
+    depth++;
+  }
+  final layerPrefix = '${prefix}layers.';
+  if (depth == 0 ||
+      tensors.keys.where((name) => name.startsWith(layerPrefix)).any((name) {
+        final layer = name.substring(layerPrefix.length).split('.').first;
+        final index = int.tryParse(layer);
+        return index == null ||
+            index < 0 ||
+            index >= depth ||
+            '$index' != layer;
+      })) {
+    throw incompatible();
+  }
+  _checkIpAdapterWeights(tensors, false, prefix);
+}
+
+void _checkIpAdapterWeights(
+  Map<String, ImageModelTensor> tensors,
+  bool gguf,
+  String prefix,
+) {
+  const width = 768;
   const keySuffix = '.to_k_ip.weight';
   const valueSuffix = '.to_v_ip.weight';
   var hasPair = false;
@@ -1443,8 +1525,11 @@ class ImageModelAssignment {
   /// and an original-layout SD 1.x ControlNet with a three-channel hint.
   final bool controlNetRecipeVerified;
 
-  /// Header proof of the classic checkpoint, adapter and vision encoder.
+  /// Header proof of the SD 1.5 checkpoint, adapter and vision encoder.
   final bool ipAdapterRecipeVerified;
+
+  /// Whether the detected IP-Adapter uses the Plus resampler.
+  final bool ipAdapterPlus;
 
   /// Type count when the files are exactly an SDXL Base checkpoint and
   /// SDXL ControlNet Union.
@@ -1466,6 +1551,7 @@ class ImageModelAssignment {
     this.vaeTilingDecoderVerified = false,
     this.controlNetRecipeVerified = false,
     this.ipAdapterRecipeVerified = false,
+    this.ipAdapterPlus = false,
     this.sdxlUnionControlNetTypeCount,
     this.fluxKontextRecipeVerified = false,
     this.flux2KleinReferenceEditingRecipeVerified = false,
@@ -1535,6 +1621,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
   }
 
   Future<bool>? adapterSelected;
+  var ipAdapterPlus = false;
   for (final (index, file) in files.indexed) {
     final name = describeImageModelFile(index);
     final explicit = file.role;
@@ -1547,14 +1634,31 @@ Future<ImageModelAssignment> assignImageModelRoles(
           ? _imageAdapterProjection(header, classification)
           : null;
       if (projection != null) {
-        _checkClassicIpAdapter(
-          {for (final tensor in header.tensors) tensor.name: tensor},
-          header.isGguf,
-          projection,
-        );
-        classification = const ImageModelFileClassification._role(
+        final tensors = {
+          for (final tensor in header.tensors) tensor.name: tensor,
+        };
+        ipAdapterPlus =
+            tensors.containsKey('${projection}latents') &&
+            !tensors.containsKey('${projection}proj.weight') &&
+            !tensors.containsKey('${projection}proj.0.weight');
+        if (ipAdapterPlus) {
+          // GGUF conversion can drop the singleton latent axis the Plus
+          // native program requires.
+          if (header.isGguf) {
+            throw LlamaUnsupportedException(
+              'IP-Adapter Plus (SD 1.5) does not support GGUF adapters. '
+              'Use the safetensors file.',
+            );
+          }
+          _checkPlusIpAdapter(tensors, projection);
+        } else {
+          _checkClassicIpAdapter(tensors, header.isGguf, projection);
+        }
+        classification = ImageModelFileClassification._role(
           ImageModelRole.ipAdapter,
-          'classic SD 1.5 IP-Adapter tensor names and shapes',
+          ipAdapterPlus
+              ? 'SD 1.5 IP-Adapter Plus tensor names and shapes'
+              : 'classic SD 1.5 IP-Adapter tensor names and shapes',
         );
       }
       if (explicit == ImageModelRole.clipVision ||
@@ -1787,6 +1891,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
         contextWidths[ImageModelRole.checkpoint] == 768 &&
         contextWidths[ImageModelRole.controlNet] == 768 &&
         controlHintChannels == 3,
+    ipAdapterPlus: ipAdapterPlus,
     ipAdapterRecipeVerified:
         hasAdapter &&
         roles.length == 3 &&

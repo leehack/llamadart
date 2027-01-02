@@ -273,7 +273,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0-8` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-9` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure
@@ -349,7 +349,7 @@ file gets one `ImageModelRole`:
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
 | `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX, Chroma and PixArt-Σ (use `t5xxl`) |
 | `llm` | A language-model text encoder | FLUX.2 klein, ERNIE-Image, Z-Image, Qwen-Image, Nucleus-Image |
-| `ipAdapter` | Classic SD 1.5 IP-Adapter weights | [IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts) |
+| `ipAdapter` | Classic or Plus SD 1.5 IP-Adapter weights | [IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts) |
 | `clipVision` | CLIP ViT-H/14 image encoder paired with `ipAdapter` | [IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts) |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 

@@ -1,13 +1,17 @@
 # SD 1.5 IP-Adapter image prompts
 
-Load a full-VAE SD 1.5 checkpoint with a classic SD 1.5 IP-Adapter and a
-CLIP ViT-H/14 vision encoder. Use `ImageModelComponent.auto` for both
-components. Explicit roles also require readable, compatible headers.
+Load a full-VAE SD 1.5 checkpoint with a classic or Plus SD 1.5 IP-Adapter
+and a CLIP ViT-H/14 vision encoder. The adapter header selects the guarded
+native program, so both variants use the same model component and request.
+Use `ImageModelComponent.auto` for both components. Explicit roles also
+require readable, compatible headers. Classic accepts Safetensors and GGUF
+adapters, and Plus requires the Safetensors adapter file.
 The engine includes all three files in its memory estimate. The native
 program reads the adapter and encoder weights on the first conditioned
 request and can retain both until engine disposal.
 
-Check `(await engine.capabilities).supportsIpAdapter` after load. Pass
+Check `(await engine.capabilities).supportsIpAdapter` after load. It reports
+support for the adapter loaded into that engine. Pass
 `IpAdapterImageGenerationRequest` with `ImageIpAdapterCondition` and an
 `ImageIpAdapterPixels.rgb` reference. Decode compressed images and composite
 their alpha before supplying interleaved RGB bytes. Reference sides can be
@@ -18,8 +22,11 @@ validates the two conditioning files, and the output matches a plain request
 with the same settings. Ordinary requests on the same engine generate
 without reference conditioning.
 
-The recipe requires stable-diffusion-native v0.5.0-7 or later with the guarded
-IP-Adapter program.
+Classic requires stable-diffusion-native v0.5.0-7 or later with the guarded
+IP-Adapter program. Plus uses penultimate vision states and requires the
+guarded Plus program in v0.5.0-9 or later. Older runtimes refuse to load a
+Plus adapter with `LlamaUnsupportedException`. Both variants use the same
+host admission rules. The hardware evidence in this table is for classic.
 
 | Host | Admitted device | Hardware evidence |
 | --- | --- | --- |
@@ -29,7 +36,7 @@ IP-Adapter program.
 | Other native hosts and Web | Refused with `LlamaUnsupportedException` | |
 
 The recipe requires one checkpoint with its embedded full VAE. It refuses
-other model families, IP-Adapter Plus, FaceID, alternative vision encoders,
+other model families, FaceID, alternative vision encoders,
 extra components, local Diffusers directories and checkpoint sets. A
 conditioned request cannot combine editing, ControlNet, LoRAs, hires fix,
 VAE tiling, circular axes, custom sigmas, sampling previews or flow shift.
@@ -42,6 +49,7 @@ Use the following files, with these SHA-256 digests.
 | --- | --- | ---: | --- | --- |
 | Checkpoint | `stable-diffusion-v1-5/stable-diffusion-v1-5@451f4fe16113bff5a5d2269ed5ad43b0592e9a14`, `v1-5-pruned-emaonly.safetensors` | 4,265,146,304 | CreativeML Open RAIL-M | `6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa` |
 | Adapter | `h94/IP-Adapter@018e402774aeeddd60609b4ecdb7e298259dc729`, `models/ip-adapter_sd15.safetensors` | 44,642,768 | Apache-2.0 | `289b45f16d043d0bf542e45831f971dcdaabe18b656f11e86d9dfba7e9ee3369` |
+| Plus adapter | Same adapter revision, `models/ip-adapter-plus_sd15.safetensors` | 98,183,288 | Apache-2.0 | `a1c250be40455cc61a43da1201ec3f1edaea71214865fb47f57927e06cbe4996` |
 | Vision encoder | Same adapter revision, `models/image_encoder/model.safetensors` | 2,528,373,448 | Apache-2.0 | `6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030` |
 
 The scenario requires all three model paths and the matching direct C parity
@@ -76,10 +84,57 @@ TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
 For Metal, regenerate the reference with `MTL0` and run the Dart scenario
 with `--backend metal`. The test compares exact RGB bytes.
 
-### Linux and Windows x64
+### Reproduce Plus parity
 
-Use the published `v0.5.0-8` runtime archive for the host and backend. Select
-the same CPU or Vulkan build via
+Build the same reference with `-DLLAMADART_IP_ADAPTER_PLUS_REFERENCE` (or
+`/DLLAMADART_IP_ADAPTER_PLUS_REFERENCE` for MSVC) against a runtime with the
+Plus program. Pass the Plus adapter to the reference executable. Set
+`LLAMADART_SD15_IP_ADAPTER_PLUS` to that adapter and
+`LLAMADART_IP_ADAPTER_NATIVE_RGB` to the resulting Plus PPM. Keep
+`LLAMADART_SD15_IP_ADAPTER` set to the classic adapter for the switch check.
+Run the same command with `--scenario image-ip-adapter-plus`. This repeats
+the classic checks with Plus, then loads classic and Plus successively and
+compares the Plus output before and after both reloads. The Vulkan
+default-options run also requires RGB MAE below 6.
+
+### Plus parity on Apple Silicon
+
+On an Apple M4 Max, the full Plus scenario passed on CPU and Metal using
+a local build of stable-diffusion-native commit
+`d49497fad07b5628255e768f831ec84e5874db47`. Both runs matched the direct
+native RGB output at 512×512 and 12 steps. Both also passed reload and
+adapter-switching checks.
+
+| Backend | Exact RGB SHA-256 |
+| --- | --- |
+| CPU | `b074a38322a8081f84c1547796ef7526341b18d4118968298e2c2293719cfe1a` |
+| Metal | `d477eb3f8432504717cd8762b371bc0b44ce5569dc7d835d7687898b4d5f1f90` |
+
+### Plus parity on Linux and Windows
+
+The tests used llamadart `fa0a8c069` with prepared stable-diffusion-native
+v0.5.0-9 library bytes matched to the release. Both adapters passed native
+RGB parity and lifecycle checks on CPU and Vulkan. The Windows Plus CPU
+run took 27 min 57 s. Active exit during Plus was checked on Mac only.
+
+| Host and backend | Plus RGB SHA-256 | Classic RGB SHA-256 | Default MAE (Plus / classic) |
+| --- | --- | --- | --- |
+| Linux x64 CPU | `34f0260b3d1446c97a01b71cac3a7cfaf136d903e915a20cea8ae2a14edb638d` | `3f3fe9dcfc37801404daf9f6bcca5dd204c315c04e6bb2533d934fa1b82c24b2` | — |
+| Linux x64 NVIDIA L4 Vulkan, driver 580.196.11 | `271e5e3ef9288fb689676f96ac1f915025cbe853bd92e68c15317425b98e3dfb` | `db1480b8824c8ca82f41a4e4e89326f8fb3c195b0b6c556a213ca937feec93ed` | 0.344 / 3.115 |
+| Windows x64 CPU | `7de6e81543edd3552d330418814c239c2ff108ebc1a4f98546df76f6e45c573d` | `2bbcbd3adfdd9257639143d9284b5ccc1988a94bfc9a641f07d92a58f0dc242c` | — |
+| Windows x64 NVIDIA RTX 2080 (8 GB) Vulkan, driver 621.47 | `7f71b80c55b2374d13402fd81984a9fa14f86e72832129e06b607ff6c94de740` | `19459942a53262a52c0b7ac32b4b33389fcd46677008c0f4d77fdb5e18eb7d5a` | 1.066 / 3.412 |
+
+The later Dart changes reject GGUF Plus adapters before native load and
+correct the FaceID refusal. The merge tightens the Vulkan default-options
+comparison to an MAE below 6, and this update raises the local test
+timeout to 60 minutes. Those validation and test changes leave the
+qualified Safetensors recipe's program ID, inputs and selected backend
+the same.
+
+### Linux and Windows x64 reproduction
+
+Use the published `v0.5.0-9` runtime archive for the host and backend.
+Select the same CPU or Vulkan build via
 `hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` in
 `example/basic_app/pubspec.yaml`. Use the same archive for the reference and
 the Dart test. For CPU, build a scratch copy of the fixture with output sides

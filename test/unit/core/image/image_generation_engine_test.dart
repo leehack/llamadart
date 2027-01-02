@@ -166,6 +166,91 @@ void main() {
     });
 
     test(
+      'refuses Plus on a classic-only runtime before starting a worker',
+      () async {
+        final classic = await load(model);
+        expect((await classic.capabilities).supportsIpAdapter, isTrue);
+        await classic.dispose();
+
+        driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus();
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('v0.5.0-9'),
+            ),
+          ),
+        );
+        expect(driver.started, hasLength(1));
+      },
+    );
+
+    test('refuses a Plus GGUF before starting a worker', () async {
+      driver.status = _available(
+        'CPU\tApple M4',
+        supportsIpAdapterPlusProgramV1: true,
+      );
+      driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus(
+        ggufLatents: [768, 16, 1],
+      );
+      await expectLater(
+        load(model),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('Use the safetensors file.'),
+          ),
+        ),
+      );
+      expect(driver.started, isEmpty);
+    });
+
+    for (final (plus, variant) in [(false, 'classic'), (true, 'Plus')]) {
+      test('names the $variant adapter in the load recipe refusal', () async {
+        driver.status = _available(
+          'CPU\tApple M4',
+          supportsIpAdapterProgramV1: true,
+          supportsIpAdapterPlusProgramV1: true,
+        );
+        driver.headers[_sd15] = ImageModelHeaders.sd15Checkpoint(
+          contextWidth: 1024,
+        );
+        if (plus) driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus();
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              equals(
+                'IP-Adapter requires exactly an SD 1.5 checkpoint with an '
+                'embedded full VAE, a $variant IP-Adapter and a CLIP ViT-H/14 '
+                'vision encoder.',
+              ),
+            ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+      });
+    }
+
+    test('reports the loaded Plus recipe through supportsIpAdapter', () async {
+      driver.status = _available(
+        'CPU\tApple M4',
+        supportsIpAdapterPlusProgramV1: true,
+      );
+      driver.headers[adapter] = ImageModelHeaders.ipAdapterPlus();
+      final engine = await load(model);
+      expect(driver.started.single.ipAdapterPlus, isTrue);
+      expect((await engine.capabilities).supportsIpAdapter, isTrue);
+      await engine.dispose();
+      expect((await engine.capabilities).supportsIpAdapter, isFalse);
+    });
+
+    test(
       'loads and forwards the request through the ordinary entry point',
       () async {
         expect(
@@ -7584,6 +7669,7 @@ StableDiffusionRuntimeStatus _available(
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
   bool supportsIpAdapterProgramV1 = false,
+  bool supportsIpAdapterPlusProgramV1 = false,
   bool supportsVulkanAttentionSplitV1 = false,
   bool supportsSamplingPreviewsV1 = false,
   bool gpuDeviceLost = false,
@@ -7597,6 +7683,7 @@ StableDiffusionRuntimeStatus _available(
   splitsGraphsOnMetal: splitsGraphsOnMetal,
   supportsRequiredLorasV1: supportsRequiredLorasV1,
   supportsIpAdapterProgramV1: supportsIpAdapterProgramV1,
+  supportsIpAdapterPlusProgramV1: supportsIpAdapterPlusProgramV1,
   supportsVulkanAttentionSplitV1: supportsVulkanAttentionSplitV1,
   supportsSamplingPreviewsV1: supportsSamplingPreviewsV1,
 );

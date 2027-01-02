@@ -1,5 +1,5 @@
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 30))
+@Timeout(Duration(minutes: 60))
 library;
 
 import 'dart:convert';
@@ -34,6 +34,9 @@ void main() {
 
       final checkpoint = input('LLAMADART_SD15_MODEL');
       final adapter = input('LLAMADART_SD15_IP_ADAPTER');
+      final plus = env['LLAMADART_IP_ADAPTER_VARIANT'] == 'plus'
+          ? input('LLAMADART_SD15_IP_ADAPTER_PLUS')
+          : null;
       final vision = input('LLAMADART_SD15_CLIP_VISION');
       final reference = input('LLAMADART_IP_ADAPTER_NATIVE_RGB');
       expect(const {
@@ -42,22 +45,24 @@ void main() {
         Abi.windowsX64,
       }, contains(abi));
 
-      final model = ImageGenerationModel(
+      ImageGenerationModel modelFor(File adapter) => ImageGenerationModel(
         ModelSource.path(checkpoint.path),
         components: [
           ImageModelComponent.auto(ModelSource.path(vision.path)),
           ImageModelComponent.auto(ModelSource.path(adapter.path)),
         ],
       );
+      final model = modelFor(plus ?? adapter);
+      final parityParams = ImageModelParams(
+        device: device,
+        threads: 2,
+        // Keep the kernel modes explicit in both parity runs.
+        flashAttention: false,
+        vaeDirectConvolution: false,
+      );
       final engine = await ImageGenerationEngine.load(
         model,
-        params: ImageModelParams(
-          device: device,
-          threads: 2,
-          // Keep the kernel modes explicit in both parity runs.
-          flashAttention: false,
-          vaeDirectConvolution: false,
-        ),
+        params: parityParams,
       );
       addTearDown(engine.dispose);
       final caps = await engine.capabilities;
@@ -239,6 +244,45 @@ void main() {
       expect(await render('plain-after-cancel', request()), baseline);
       await engine.dispose();
       expect((await engine.capabilities).supportsIpAdapter, isFalse);
+      if (plus != null) {
+        final classic = await ImageGenerationEngine.load(
+          modelFor(adapter),
+          params: parityParams,
+        );
+        addTearDown(classic.dispose);
+        expect((await classic.capabilities).supportsIpAdapter, isTrue);
+        final classicPixels = await render(
+          'classic-after-plus',
+          request(image: orange),
+          using: classic,
+        );
+        expect(classicPixels, isNot(conditioned));
+        expect(
+          await render(
+            'classic-repeat',
+            request(image: orange),
+            using: classic,
+          ),
+          classicPixels,
+        );
+        await classic.dispose();
+
+        final reloaded = await ImageGenerationEngine.load(
+          model,
+          params: parityParams,
+        );
+        addTearDown(reloaded.dispose);
+        expect((await reloaded.capabilities).supportsIpAdapter, isTrue);
+        expect(
+          await render(
+            'plus-after-classic',
+            request(image: orange),
+            using: reloaded,
+          ),
+          conditioned,
+        );
+        await reloaded.dispose();
+      }
       if (backend == 'vulkan') {
         final defaults = await ImageGenerationEngine.load(
           model,
@@ -263,11 +307,13 @@ void main() {
           ),
           using: defaults,
         );
-        evidence['vulkanDefaultMae'] = expectDefaultIpAdapterParity(
+        final defaultMae = expectDefaultIpAdapterParity(
           actual: actual,
           nativeParity: parity,
           unconditioned: unconditioned,
         );
+        if (plus != null) expect(defaultMae, lessThan(6));
+        evidence['vulkanDefaultMae'] = defaultMae;
         await defaults.dispose();
       }
       print(jsonEncode(evidence));

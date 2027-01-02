@@ -29,6 +29,7 @@ import 'stable_diffusion_calls.dart';
 import 'stable_diffusion_log.dart';
 import 'stable_diffusion_memory.dart';
 import 'stable_diffusion_params.dart';
+import 'stable_diffusion_runtime_status.dart';
 
 /// Resolves the native calls of a worker; `null` when the runtime lacks them.
 typedef StableDiffusionCallsResolver = StableDiffusionCalls? Function();
@@ -1047,7 +1048,15 @@ void _workerMain(
     return;
   }
   final ipAdapterFiles = config.ipAdapterFiles;
-  if (ipAdapterFiles != null && !calls.supportsIpAdapterProgramV1) {
+  if (ipAdapterFiles != null &&
+      config.ipAdapterPlus &&
+      !calls.supportsIpAdapterPlusProgramV1) {
+    replies.send(_RequestFailure(stableDiffusionIpAdapterPlusUnsupported()));
+    return;
+  }
+  if (ipAdapterFiles != null &&
+      !config.ipAdapterPlus &&
+      !calls.supportsIpAdapterProgramV1) {
     replies.send(
       _RequestFailure(
         LlamaUnsupportedException(
@@ -1474,7 +1483,9 @@ _Generated _runIpAdapterProgram(
       try {
         final status = calls.imageProgram!.runImageProgram(
           context,
-          StableDiffusionImageProgramCalls.ipAdapter,
+          config.ipAdapterPlus
+              ? StableDiffusionImageProgramCalls.ipAdapterPlus
+              : StableDiffusionImageProgramCalls.ipAdapter,
           inputs,
           values.length,
           resultOut,

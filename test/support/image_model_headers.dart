@@ -136,15 +136,79 @@ abstract final class ImageModelHeaders {
     int projection = 1024,
     String dtype = 'F16',
     String? variantTensor,
-  }) => safetensorsHeader([
-    ('image_proj.proj.weight', [4 * width, projection]),
-    ('image_proj.proj.bias', [4 * width]),
-    ('image_proj.norm.weight', [width]),
-    ('image_proj.norm.bias', [width]),
-    ('ip_adapter.1.to_k_ip.weight', [320, width]),
-    ('ip_adapter.1.to_v_ip.weight', [320, width]),
-    if (variantTensor != null) (variantTensor, [1, 1]),
-  ], dtype: dtype);
+    bool gguf = false,
+  }) {
+    final tensors = [
+      ('image_proj.proj.weight', [4 * width, projection]),
+      ('image_proj.proj.bias', [4 * width]),
+      ('image_proj.norm.weight', [width]),
+      ('image_proj.norm.bias', [width]),
+      ('ip_adapter.1.to_k_ip.weight', [320, width]),
+      ('ip_adapter.1.to_v_ip.weight', [320, width]),
+      if (variantTensor != null) (variantTensor, [1, 1]),
+    ];
+    return gguf
+        ? ggufHeader(
+            tensors: [
+              for (final (name, shape) in tensors)
+                (name, shape.reversed.toList()),
+            ],
+            tensorType: 1,
+          )
+        : safetensorsHeader(tensors, dtype: dtype);
+  }
+
+  static Uint8List ipAdapterPlus({
+    int dim = 768,
+    int width = 768,
+    int hidden = 1280,
+    List<int> layers = const [0],
+    String dtype = 'F16',
+    List<int>? ggufLatents,
+    Map<String, List<int>?> shapes = const {},
+  }) {
+    final tensors = <String, List<int>?>{
+      'latents': [1, 16, dim],
+      'proj_in.weight': [dim, hidden],
+      'proj_in.bias': [dim],
+      'proj_out.weight': [width, dim],
+      'proj_out.bias': [width],
+      'norm_out.weight': [width],
+      'norm_out.bias': [width],
+      for (final layer in layers) ...{
+        for (final norm in ['0.norm1', '0.norm2', '1.0']) ...{
+          'layers.$layer.$norm.weight': [dim],
+          'layers.$layer.$norm.bias': [dim],
+        },
+        'layers.$layer.0.to_q.weight': [dim, dim],
+        'layers.$layer.0.to_kv.weight': [2 * dim, dim],
+        'layers.$layer.0.to_out.weight': [dim, dim],
+        'layers.$layer.1.1.weight': [4 * dim, dim],
+        'layers.$layer.1.3.weight': [dim, 4 * dim],
+      },
+      ...shapes,
+    };
+    final weights = [
+      for (final MapEntry(key: name, :value) in tensors.entries)
+        if (value != null) ('image_proj.$name', value),
+      ('ip_adapter.1.to_k_ip.weight', [320, width]),
+      ('ip_adapter.1.to_v_ip.weight', [320, width]),
+    ];
+    return ggufLatents == null
+        ? safetensorsHeader(weights, dtype: dtype)
+        : ggufHeader(
+            tensors: [
+              for (final (name, shape) in weights)
+                (
+                  name,
+                  name == 'image_proj.latents'
+                      ? ggufLatents
+                      : shape.reversed.toList(),
+                ),
+            ],
+            tensorType: 1,
+          );
+  }
 
   static Uint8List clipVision({
     int projection = 1024,

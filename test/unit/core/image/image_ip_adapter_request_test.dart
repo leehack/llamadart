@@ -121,6 +121,42 @@ void main() {
     }
   });
 
+  for (final (plus, variant) in [(false, 'classic'), (true, 'Plus')]) {
+    test('names the $variant adapter in the request recipe refusal', () {
+      final config = ImageGenerationSessionConfig(
+        files: const {},
+        backend: 'cpu',
+        threads: 2,
+        ipAdapterFiles: (adapter: 'adapter', vision: 'vision'),
+        ipAdapterPlus: plus,
+      );
+      final request = ImageGenerationSessionRequest(
+        prompt: 'a lighthouse',
+        negativePrompt: '',
+        width: 64,
+        height: 64,
+        steps: 2,
+        guidanceScale: 7,
+        seed: 42,
+        count: 1,
+        ipAdapter: ImageIpAdapterCondition(image: image),
+      );
+      expect(
+        () => validateImageIpAdapterRecipe(request, config, 'SD 2.x'),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            equals(
+              'IP-Adapter requires a loaded SD 1.5 checkpoint with its '
+              'full VAE, a $variant adapter and a CLIP ViT-H/14 vision encoder.',
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   test('requires an aligned output on a verified SD 1.x session', () {
     const config = ImageGenerationSessionConfig(
       files: {},
@@ -145,10 +181,6 @@ void main() {
     expect(
       () => validateImageIpAdapterRecipe(request(520), config, 'SD 1.x'),
       throwsA(isA<LlamaImageGenerationException>()),
-    );
-    expect(
-      () => validateImageIpAdapterRecipe(request(512), config, 'SD 2.x'),
-      throwsA(isA<LlamaUnsupportedException>()),
     );
     expect(
       () => validateImageIpAdapterRecipe(

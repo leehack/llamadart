@@ -113,7 +113,11 @@ supports classic SD 1.5 and CLIP ViT-H/14 on macOS arm64 CPU or Metal with
 stable-diffusion-native v0.5.0-7 or later. Linux x64 CPU and NVIDIA L4 Vulkan
 and Windows x64 CPU and NVIDIA RTX 2080 (8 GB) Vulkan passed with v0.5.0-8.
 AMD, Intel and integrated Vulkan GPUs are admitted and untested. CPU
-generation is slow. Other hosts, backends and Web are refused.
+generation is slow. SD 1.5 Plus requires stable-diffusion-native v0.5.0-9
+or later. Plus passed on Apple M4 Max CPU and Metal, Linux x64 CPU and
+NVIDIA L4 Vulkan (driver 580.196.11), and Windows x64 CPU and NVIDIA RTX
+2080 (8 GB) Vulkan (driver 621.47) on `fa0a8c069`. Active exit during Plus
+was checked on Mac only. Other hosts, backends and Web are refused.
 [LoRA adapters](../guides/image-generation-advanced#lora-adapters) support
 SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux and Windows
 x64 CPU or Vulkan with the pinned stable-diffusion-native runtime. Windows
@@ -520,7 +524,7 @@ across both automatic-selection lifetimes.
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.3.0` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-5` |
-| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-8`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
+| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-9`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
 The native llama.cpp bindings require the exact v1.3.0 upstream commit.

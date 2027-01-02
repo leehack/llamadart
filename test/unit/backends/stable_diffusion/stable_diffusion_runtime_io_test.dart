@@ -46,9 +46,13 @@ void main() {
     for (final available in [false, true]) {
       final status = probeStableDiffusionRuntime(
         abi: Abi.macosArm64,
-        api: _FakeApi(ipAdapterProgram: available),
+        api: _FakeApi(
+          ipAdapterProgram: available,
+          ipAdapterPlusProgram: !available,
+        ),
       );
       expect(status.supportsIpAdapterProgramV1, available);
+      expect(status.supportsIpAdapterPlusProgramV1, !available);
     }
   });
 
@@ -1016,6 +1020,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.graphSplit = false,
     this.requiredLorasV1 = false,
     this.ipAdapterProgram = false,
+    this.ipAdapterPlusProgram = false,
     this.supportsPreviews = false,
     this.sdxlDiffusers = false,
     this.fp16Diffusers = false,
@@ -1031,6 +1036,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool graphSplit;
   final bool requiredLorasV1;
   final bool ipAdapterProgram;
+  final bool ipAdapterPlusProgram;
   final bool supportsPreviews;
   final bool sdxlDiffusers;
   final bool fp16Diffusers;
@@ -1087,6 +1093,9 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsIpAdapterProgramV1() => _call(ipAdapterProgram);
+
+  @override
+  bool supportsIpAdapterPlusProgramV1() => _call(ipAdapterPlusProgram);
 
   @override
   bool supportsSamplingPreviewsV1() => _call(supportsPreviews);

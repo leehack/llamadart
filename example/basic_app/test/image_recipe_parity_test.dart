@@ -5,11 +5,18 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
 
 import 'fixtures/image_recipe_parity.dart';
 
 void main() {
+  test('image recipes qualify the current Stable Diffusion runtime', () {
+    expect(qualifiedMetalRecipeRuntimes, contains(stableDiffusionReleaseTag));
+    expect(qualifiedVulkanRecipeRuntimes, contains(stableDiffusionReleaseTag));
+  });
+
   test(
     'ERNIE fallback requires explicit OOM evidence from the failing run',
     () {

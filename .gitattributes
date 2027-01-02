@@ -4,9 +4,7 @@ packages/llamadart_validation/assets/decision/laya_0_3_5_reference.json -text
 packages/llamadart_validation/test/fixtures/litert_gemma4_bundle_template.jinja -text
 
 # The SD consumer verifies the SHA-256 of the published manifest bytes.
-test/fixtures/native/stable_diffusion_v0_4_0_manifest.json -text
-test/fixtures/native/stable_diffusion_v0_5_0_1_manifest.json -text
-test/fixtures/native/stable_diffusion_v0_5_0_8_manifest.json -text
+test/fixtures/native/stable_diffusion_*_manifest.json -text
 
 # The LiteRT-LM pin test does the same for its published manifests.
 test/fixtures/native/litert_lm_*_manifest.json -text

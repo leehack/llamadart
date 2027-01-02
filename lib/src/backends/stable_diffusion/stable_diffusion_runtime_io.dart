@@ -52,6 +52,9 @@ abstract interface class StableDiffusionNativeApi {
   /// Whether the native IP-Adapter program compiles and has guarded dispatch.
   bool supportsIpAdapterProgramV1();
 
+  /// Whether the native Plus program compiles and has guarded dispatch.
+  bool supportsIpAdapterPlusProgramV1();
+
   /// Whether this runtime exports the complete v1 preview API.
   bool supportsSamplingPreviewsV1();
 
@@ -228,6 +231,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsIntrinsicTinyDecoderV1: api.supportsIntrinsicTinyDecoderV1(),
       supportsRequiredLorasV1: api.supportsRequiredLorasV1(),
       supportsIpAdapterProgramV1: api.supportsIpAdapterProgramV1(),
+      supportsIpAdapterPlusProgramV1: api.supportsIpAdapterPlusProgramV1(),
       supportsSamplingPreviewsV1: api.supportsSamplingPreviewsV1(),
       supportsAysSchedulerGuardV1: api.supportsAysSchedulerGuardV1(),
       supportsUpscalerV1: api.supportsUpscalerV1(),
@@ -498,6 +502,10 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsIpAdapterProgramV1() =>
       resolveCalls()?.supportsIpAdapterProgramV1 ?? false;
+
+  @override
+  bool supportsIpAdapterPlusProgramV1() =>
+      resolveCalls()?.supportsIpAdapterPlusProgramV1 ?? false;
 
   static String _string(Pointer<Char> value) =>
       value == nullptr ? '' : value.cast<Utf8>().toDartString();
